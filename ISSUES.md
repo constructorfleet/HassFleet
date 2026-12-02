@@ -29,4 +29,10 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 - HF-05 has local quality checks, runtime transcripts and a [digest-specific admission review](docs/evidence/image-admission.md). The verified publishers and platform subjects establish provenance. Unresolved scans and the File editor credential concern still block admission.
 - HF-06 records the [owner’s GO for Phase 1 lab development](docs/adr/0002-open-phase-one-development.md). Production admission remains separate.
 
+## Phase 1 status
+
+- HF-11 has a read-only native catalog, atomic snapshot validation and explicit HTTPS fetch of pinned revisions. App signature and runtime review inform operator-controlled digest admission.
+- HF-12 has durable intent and a fixed-placement Swarm adapter. The [Phase 1 controller report](docs/phase-1.md) describes recovery checks and limits.
+- HF-13 has the authenticated adapter and stock Core startup and catalog validation. Combined stock browser lifecycle and additional app profiles remain open.
+
 Phase 1 lab development is open. Subsequent phases and production deployment need their own evidence and approval. Each phase requires green checks for touched contracts and an explicit acceptance review.
