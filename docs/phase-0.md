@@ -34,7 +34,7 @@ The current upstream release and the older Kubernetes fork expose meaningfully d
 | File editor 6.3.1 | Stock HA owner session forwarded HTML through a narrowly admitted cross-node relay. A standard user was denied. | Verify full browser assets, secure relay address changes, session revocation and same-origin trust. Bind only disposable storage in the lab. |
 | Generic published-image app | Candidate | Admit exact manifest capabilities, read-only and writable mappings, image and architecture. Unknown runtime flags stay blocked. |
 | Source-build, broad host access, privileged or local-device apps | Outside the baseline | Require an explicit reviewed design and manifest approval for any future widening. |
-| App data and CephFS | Shared lab volume works for a clean stop | Verify separate CephFS caps, UID/GID, lease or fencing authority, stale owner rollback and crash-consistent restore. |
+| App data and CephFS | A retained message survived a clean handoff on a disposable NFSv4.2 export across the Proxmox guests | Verify separate CephFS caps, UID/GID, lease or fencing authority, stale owner rollback and crash-consistent restore. |
 | HA host network with app overlay | Direct dual attachment is ruled out by the Engine contract | Verify private gateway IP/DNS, correct source ACLs, IPv4/IPv6, mDNS/SSDP, and endpoint continuity on a real isolated Linux LAN. |
 | Zigbee and Z-Wave | Native network transport candidate | Test correct client URL, one TCP owner, gateway reconnect and traffic policy on wired Ethernet. No device mapping required. |
 | Thread and Bluetooth | External OTBR and ESPHome Bluetooth proxies are candidates | Verify IPv6 and discovery with external OTBR and Matter Server. Test proxy pairing and reconnect. |

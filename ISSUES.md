@@ -23,7 +23,7 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 ## Phase 0 status
 
 - HF-01 has a pinned source trace and catalog proof. Convert the relevant routes into differential contract tests under HF-05.
-- HF-02 has a working manifest-to-service experiment with clean migration and a separate [stock browser lifecycle run](experiments/lifecycle/evidence.txt). The [Linux guest run](experiments/linux-lifecycle/evidence.md) repeated the full lifecycle through stock Core APIs. A full browser cycle through the guest transport remains open.
+- HF-02 has a working manifest-to-service experiment with clean migration and a separate [stock browser lifecycle run](experiments/lifecycle/evidence.txt). The [Linux guest run](experiments/linux-lifecycle/evidence.md) repeated the full lifecycle through stock Core APIs. A full browser cycle through the guest transport remains open. [Linux NFS migration](experiments/linux-storage/README.md) verified retained MQTT data after a clean cross-guest move.
 - HF-03 has scoped HTTP and synthetic WebSocket ingress across nested nodes, Core role resolution over its reverse socket, and app API denials. The [Linux ingress run](experiments/linux-ingress/evidence-linux.md) repeated scoped HTTP and WebSockets across the two guests. Relay readdressing, full app assets and token and session rotation remain open.
 - HF-04 verified IPv4 discovery and independent Proxmox power fencing of a synthetic effect in the [VLAN 14 lab](experiments/linux-lan/evidence-native.md). Routed IPv6, Matter/Thread, and CephFS and physical-radio fencing remain open.
 - HF-05 has a local quality baseline and runtime transcripts. Close it after the integrated acceptance run and review of digest-specific scan findings.
