@@ -1,0 +1,12 @@
+[project]
+name = "hassfleet"
+version = "0.1.0"
+description = "A Swarm-native Home Assistant app controller"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp==3.14.5",
+    "PyYAML==6.0.4",
+]
+
+[tool.uv]
+package = false
