@@ -1,6 +1,6 @@
 # HassFleet Phase 0 feasibility report
 
-**NO-GO for Phase 1.** December 2, 2026. The stock app store drove the lifecycle of a real Mosquitto service on an isolated Swarm. Stock Core also forwarded authenticated File editor HTTP and a separate echo WebSocket across nested Swarm nodes. The two-guest Proxmox lab verified the stock browser lifecycle and host-networked IPv4 and IPv6 link-local discovery on VLAN 14. Phase 1 remains gated by image admission and unresolved production-profile checks.
+**GO for Phase 1 lab development.** The owner approved the transition on December 2, 2026 and excluded Mosquitto from the target workload. [Phase 1 decision](adr/0002-open-phase-one-development.md). The stock app store drove the lifecycle of a real Mosquitto service on an isolated Swarm. Stock Core also forwarded authenticated File editor HTTP and a separate echo WebSocket across nested Swarm nodes. The two-guest Proxmox lab verified the stock browser lifecycle and host-networked IPv4 and IPv6 link-local discovery on VLAN 14. Production admission remains open for image findings and production-profile checks.
 
 | Gate | Required evidence | Observed result |
 | --- | --- | --- |
