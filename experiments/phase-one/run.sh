@@ -32,7 +32,7 @@ if [[ "${2:-}" != --bootstrap-only ]]; then
     project=$(cd "$here/../.." && pwd)
     package="$project/hassfleet"
     if [[ ! -d "$package" ]]; then package="$project/src/hassfleet"; fi
-    if [[ ! -f "$package/__main__.py" ]]; then
+    if [[ ! -f "$package/__main__.py" || ! -f "$project/uv.lock" ]]; then
         printf 'Run the smoke from a checkout with the integrated HassFleet CLI\n' >&2
         exit 2
     fi
@@ -135,11 +135,11 @@ while IFS= read -r image; do
 done <<< "$images"
 nested pull "$python_image" >/dev/null
 outer volume create --label "$label" "$state_volume" >/dev/null
-outer run --rm --label "$label" --name "$setup" --network "$outer_net" \
-    --mount "type=volume,source=$state_volume,target=/lab" \
-    --mount "type=bind,source=$here,target=/probe,readonly" \
-    "$python_image" python -m pip install --disable-pip-version-check --no-cache-dir \
-    --require-hashes --only-binary=:all: --target /lab/deps -r /probe/requirements.txt >/dev/null
+uv --directory "$project" export --frozen --no-dev --no-emit-project --quiet |
+    outer run --rm --interactive --label "$label" --name "$setup" --network "$outer_net" \
+        --mount "type=volume,source=$state_volume,target=/lab" \
+        "$python_image" python -m pip install --disable-pip-version-check --no-cache-dir --root-user-action ignore \
+        --require-hashes --only-binary=:all: --target /lab/deps -r /dev/stdin >/dev/null
 
 stage() {
     outer run --rm --label "$label" --name "$setup" --network none \
@@ -177,6 +177,9 @@ app=/addons/local_whoami
 service=
 service_check() {
     nested service inspect "$service" | python3 "$here/checks.py" service "$overlay" "$@"
+}
+generation() {
+    nested service inspect --format '{{.Spec.TaskTemplate.ForceUpdate}}' "$service"
 }
 running_container() {
     nested ps --quiet --no-trunc --filter "label=com.docker.swarm.service.id=$service"
@@ -224,10 +227,12 @@ empty_swarm
 printf 'PASS native-shaped store with denied unauthenticated and mismatched bearer writes\n'
 
 api POST "$app/install"
-service=$(nested service ls --quiet --no-trunc)
+selected=$(nested service ls --quiet)
+[[ "$selected" =~ ^[a-z0-9]{12,25}$ ]]
+service=$(nested service inspect --format '{{.ID}}' "$selected")
 [[ "$service" =~ ^[a-z0-9]{25}$ ]]
 wait_for stopped 1.10.4
-api GET "$app/info" --contains local_whoami --contains 1.10.4
+api GET "$app/info" --contains local_whoami --version 1.10.4
 printf 'PASS stopped install, pinned digest and no published ports, mounts, or elevated capabilities\n'
 
 api POST "$app/start"
@@ -236,6 +241,7 @@ wait_for service_check 1.10.4 1
 wait_for overlay_probe
 wait_for api GET "$app/logs" --logs --contains 'Starting up on port 80'
 first=$(running_container)
+initial_generation=$(generation)
 printf 'PASS start, verified nested task, private-overlay HTTP and native-shaped logs\n'
 
 api POST "$app/restart"
@@ -243,21 +249,24 @@ wait_for replaced "$first"
 wait_for service_check 1.10.4 1
 wait_for overlay_probe
 restarted=$(running_container)
+restart_generation=$(generation)
+[[ "$restart_generation" -eq "$((initial_generation + 1))" ]]
 printf 'PASS restart replaced the running task\n'
 
 remove_owned container "$controller"
 stage upgrade /lab
 launch_controller
 wait_for api GET /store --contains local_whoami --contains 1.11.0
-api GET "$app/info" --contains local_whoami --contains 1.10.4
-[[ "$(running_container)" == "$restarted" ]]
+api GET "$app/info" --contains local_whoami --version 1.10.4
+[[ "$(running_container)" == "$restarted" && "$(generation)" == "$restart_generation" ]]
 printf 'PASS cold controller replacement recovered the existing app task and persisted installed version\n'
 
 api POST "$app/update"
 wait_for service_check 1.11.0 1
+[[ "$(generation)" -eq "$((restart_generation + 1))" ]]
 wait_for replaced "$restarted"
 wait_for overlay_probe
-api GET "$app/info" --contains local_whoami --contains 1.11.0
+api GET "$app/info" --contains local_whoami --version 1.11.0
 printf 'PASS update moved the running service to the second admitted image digest\n'
 
 api POST "$app/stop"

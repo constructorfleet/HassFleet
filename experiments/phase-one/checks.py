@@ -99,7 +99,7 @@ def verify_service(service, network_id, version, replicas):
         raise ValueError("App service received mounts or elevated privileges")
 
 
-def request(root, method, path, credentials, contains, logs):
+def request(root, method, path, credentials, contains, logs, version):
     config = json.loads((root / "config.json").read_text())
     if config["listen"] != {"host": "127.0.0.1", "port": PORT}:
         raise ValueError("Unexpected smoke API endpoint")
@@ -127,6 +127,8 @@ def request(root, method, path, credentials, contains, logs):
         envelope = json.loads(body)
         if envelope["result"] != "ok" or "data" not in envelope:
             raise ValueError(f"Unexpected success envelope for {method} {path}")
+        if version and envelope["data"]["version"] != version:
+            raise ValueError(f"Unexpected installed version in {method} {path}")
     for marker in contains:
         if marker not in body:
             raise ValueError(f"Expected marker {marker!r} in {method} {path}")
@@ -158,6 +160,7 @@ def main():
     )
     api.add_argument("--contains", action="append", default=[])
     api.add_argument("--logs", action="store_true")
+    api.add_argument("--version", choices=IMAGES)
     args = parser.parse_args()
     if args.command == "configure":
         configure(
@@ -183,6 +186,7 @@ def main():
             args.credentials,
             args.contains,
             args.logs,
+            args.version,
         )
 
 

@@ -1,6 +1,6 @@
 # Phase 1 isolated controller smoke
 
-Run from an integrated HassFleet checkout on local Docker Desktop. Explicitly provide the Desktop context name.
+Run from an integrated HassFleet checkout with Python 3, uv and local Docker Desktop. The runner installs the project's hash-pinned runtime wheels into the disposable lab volume. Explicitly provide the Desktop context name.
 
 ```sh
 bash experiments/phase-one/run.sh desktop-linux
@@ -13,9 +13,9 @@ The suite creates a synthetic local catalog snapshot and an owner credential in 
 1. Store recognition and rejection of missing and incorrect bearer writes.
 2. Install at zero replicas with the expected image and overlay, outside host exposure.
 3. Start, actual nested task, HTTP over the private overlay, and a startup log from the real app.
-4. A new running task after restart.
+4. A new running task and one generation increment after restart.
 5. Cold controller replacement with the same state volume and existing app task.
-6. Update to the separately admitted second digest.
+6. Update to the separately admitted second digest with a new task and generation.
 7. Stop to zero with no active container, then remove while the store entry remains discoverable.
 
 The local fixture uses content-derived 40-hex revision markers and a nonresolving repository URL. Repository fetch and stock HA browser coverage are separate checks.
