@@ -94,3 +94,5 @@ python3 -m unittest discover -s experiments/linux-lan
 ruff format --check experiments/linux-lan
 ruff check experiments/linux-lan
 ```
+
+The [Desktop Linux smoke](evidence-desktop.md) records separate stock Core discovery and witness HTTP checks. Use the two-guest procedure for Phase 0 acceptance.
