@@ -1,0 +1,15 @@
+Run date: 2026-12-02 America/Denver
+Platform: Docker Desktop for macOS, Linux ARM64, two nested Docker Engine 29.0.4 nodes
+Runner: bash run.sh desktop-linux
+Exit: 0
+
+PASS stock File editor denies its cross-node relay with HTTP 420
+PASS exact relay task IP admits the cross-node gateway; a separate overlay peer receives HTTP 420
+PASS File editor token reads own options; sibling token and manager route are denied on its overlay
+PASS echo app starts with its own scoped token on its own overlay
+PASS stock Core denies restricted session to a standard user
+PASS owner reaches stock File editor HTML over Swarm; absent/invalid cookies and a valid standard-user cookie are denied
+PASS stock Core forwards authenticated text and binary WebSocket frames across Swarm
+PASS cookieless WebSocket yields no app frames and closes (ERROR)
+
+Cleanup: zero remaining containers and networks with the experiment label.
