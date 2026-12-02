@@ -2,7 +2,7 @@
 
 This adapter repeats the [native Mosquitto lifecycle experiment](../lifecycle/README.md) on two explicitly assigned, disposable Linux guests. The outer Proxmox host and existing Swarms stay outside the harness. A fresh stock Core uses the manager's host network and binds its UI to loopback and the assigned guest LAN address. A caps-dropped gateway binds directly to `127.0.0.1:18082` and serves the existing lifecycle contract. It sees only the fixed-operation broker socket. The broker has the local lab Engine socket and no network. The app and its scoped API use a distinct private overlay. The second guest independently tests MQTT and denial of access to the loopback gateway.
 
-[Linux guest run evidence](evidence.md) records the authenticated Core API path and the remaining browser check.
+[Linux guest API evidence](evidence.md) and the [in-guest browser transcript](evidence-browser.md) record the two verified native paths.
 
 ## Prerequisites and stages
 
@@ -38,7 +38,7 @@ Record the two guest identities, Core host-network inspection, browser phase res
 
 ## Browser inside the Linux manager
 
-Use this path when displaying Chromium locally on the isolated manager avoids forwarding frontend assets over a slow relay. The guest follows mainstream Chromium's sandbox and runs under UID 65534 with a disposable home. It connects to Core directly at `127.0.0.1:18123` and passes through the stock owner UI. The operator gates live in a separate directory that the browser can read. Only the lab operator acknowledges the gates.
+Use this path when displaying Chromium locally on the isolated manager avoids forwarding frontend assets over a slow relay. Distro Chromium runs with its sandbox enabled under UID 65534 and uses a disposable home. It connects to Core directly at `127.0.0.1:18123` and passes through the stock owner UI. The operator gates live in a separate directory that the browser can read. Only the lab operator acknowledges the gates.
 
 1. Install the Debian `nodejs`, `chromium`, and `chromium-sandbox` packages on the assigned disposable manager. Run `dpkg-query -W nodejs chromium chromium-sandbox` to record the exact installed versions.
 2. Create `/var/tmp/hassfleet-browser-$RUN_ID` and download the [Playwright Core 1.62.0 package](https://registry.npmjs.org/playwright-core/-/playwright-core-1.62.0.tgz) there. Verify the package before extracting it. The SHA-512 digest in base64 is `nsNRyq0r2zsG8AcRHWknc9QRA5XCueC7gWMrs+Gx2tlZn9hcl8zudfh00lhJPY1DE7NmZ6bDsT9g2yey8mXljA==`. Use `openssl dgst -sha512 -binary playwright.tgz | openssl base64 -A` and extract to the run directory so it contains `package/index.mjs`.
@@ -47,11 +47,11 @@ Use this path when displaying Chromium locally on the isolated manager avoids fo
    ```bash
    sudo bash guest.sh owner-password manager "$RUN_ID" "$MANAGER_NAME" "$MANAGER_IP" "$WORKER_NAME" "$WORKER_IP" |
        sudo -u nobody env HOME="$BROWSER_RUN/profile" TMPDIR="$BROWSER_RUN/profile" \
-       /usr/bin/node browser_guest.mjs "$RUN_ID"
+       /usr/bin/node browser_guest.mjs "$RUN_ID" onboard "$MANAGER_IP"
    ```
 
-4. Each successful browser mutation names its phase. Independently run the manager's `guest.sh check ... PHASE` for `install`, `configure`, `start`, `stop`, and `remove`. After each check succeeds, the lab operator creates the matching empty file in `gates/`. Hold `start` during concurrent LAN or worker overlay checks. The driver verifies that the actual browser submitted an accepted Core WebSocket operation for each mutation. The Configuration tab's TLS-certificate switch must change from false to true.
-5. Confirm the final `BROWSER PASS catalog-reset` and successful browser exit. Tear down the run and remove its exact firewall rule after the listeners stop, along with staged sources, gated profile and extracted Playwright package.
+4. Each successful browser mutation names its phase. Independently run the manager's `guest.sh check ... PHASE` for `install`, `configure`, `start`, `stop`, and `remove`. After each check succeeds, the lab operator creates the matching empty file in `gates/`. Hold `start` during concurrent LAN or worker overlay checks. The driver verifies that the actual browser submitted an accepted Core WebSocket operation for each mutation. The Configuration tab's TLS-certificate switch must change from false to true. For the stock HTTP configuration trial, the driver checks the pending values before selecting Confirm and only accepts the assigned port and listen addresses.
+5. If the browser process is interrupted, use `login` instead of `onboard` once the owner exists. Use `configure` after independently verifying a successful install and the unchanged initial option. Confirm the final `BROWSER PASS catalog-reset` and successful browser exit. Tear down the run and remove its exact firewall rule after the listeners stop, along with staged sources, gated profile and extracted Playwright package.
 
 Run the protocol and assertion compatibility tests with `node --test experiments/linux-lifecycle/test_browser_guest.mjs`.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { buildAssertion, captureOperations } from "./browser_guest.mjs";
+import { buildAssertion, captureOperations, authorizedHttpTrial } from "./browser_guest.mjs";
 
 test("captures only the matched native Supervisor action and its submitted setting", () => {
   const page = new EventEmitter();
@@ -31,4 +31,11 @@ test("the reused native fixture can resolve its catalog path in the VM context",
   });
   assert.equal(result.phase, "install");
   assert.equal(result.catalog, "/config/apps/available");
+});
+
+test("confirms only the approved lab HTTP port and listener values", () => {
+  assert.equal(authorizedHttpTrial(["18123", "127.0.0.1, 10.0.14.50"], "10.0.14.50"), true);
+  assert.equal(authorizedHttpTrial(["18123", "0.0.0.0"], "10.0.14.50"), false);
+  assert.equal(authorizedHttpTrial(["18123", "127.0.0.1, 10.0.14.50", "Yes"], "10.0.14.50"), false);
+  assert.equal(authorizedHttpTrial(["80"], "10.0.14.50"), false);
 });
