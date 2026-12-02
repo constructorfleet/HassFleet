@@ -107,8 +107,7 @@ def load_config(path: Path) -> Config:
         repositories.append(repo)
     swarm = _object(
         data["swarm"],
-        ("socket_path", "cluster_id", "node_id", "namespace"),
-        ("network_id",),
+        ("socket_path", "cluster_id", "node_id", "namespace", "network_id"),
     )
     swarm = {key: _text(value) for key, value in swarm.items()}
     return Config(
