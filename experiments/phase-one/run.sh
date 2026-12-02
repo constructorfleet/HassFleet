@@ -8,7 +8,8 @@ if [[ $# -lt 1 || $# -gt 2 || "$1" != desktop-linux ||
 fi
 
 unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
-context_endpoint=$(docker --context desktop-linux context inspect desktop-linux     --format '{{.Endpoints.docker.Host}}')
+context_endpoint=$(docker --context desktop-linux context inspect desktop-linux \
+    --format '{{.Endpoints.docker.Host}}')
 local_endpoint="unix://$HOME/.docker/run/docker.sock"
 if [[ "$context_endpoint" != "$local_endpoint" ]]; then
     printf 'Expected the local Docker Desktop Unix endpoint\n' >&2
@@ -26,11 +27,23 @@ if [[ "$identity" != 'Docker Desktop|inactive|'?* ]]; then
     exit 1
 fi
 
+if [[ "${2:-}" != --bootstrap-only ]]; then
+    here=$(cd "$(dirname "$0")" && pwd)
+    project=$(cd "$here/../.." && pwd)
+    package="$project/hassfleet"
+    if [[ ! -d "$package" ]]; then package="$project/src/hassfleet"; fi
+    if [[ ! -f "$package/__main__.py" ]]; then
+        printf 'Run the smoke from a checkout with the integrated HassFleet CLI\n' >&2
+        exit 2
+    fi
+fi
+
 prefix="hfp1-$(openssl rand -hex 6)"
 label_key=org.hassfleet.phase-one
 label="$label_key=$prefix"
 manager="$prefix-manager"
 controller="$prefix-controller"
+setup="$prefix-setup"
 outer_net="$prefix-outer"
 socket_volume="$prefix-socket"
 state_volume="$prefix-state"
@@ -44,7 +57,8 @@ remove_owned() {
     else
         field=.Labels
     fi
-    if ! actual=$(outer inspect --type "$kind" --format "{{index $field \"$label_key\"}}"         "$name" 2>/dev/null); then
+    if ! actual=$(outer inspect --type "$kind" --format "{{index $field \"$label_key\"}}" \
+        "$name" 2>/dev/null); then
         return
     fi
     if [[ "$actual" != "$prefix" ]]; then
@@ -66,6 +80,7 @@ finish() {
         failed=1
     else
         remove_owned container "$controller" || failed=1
+        remove_owned container "$setup" || failed=1
         remove_owned container "$manager" || failed=1
         remove_owned volume "$state_volume" || failed=1
         remove_owned volume "$socket_volume" || failed=1
@@ -82,7 +97,9 @@ nested() {
 trap finish EXIT
 outer network create --label "$label" "$outer_net" >/dev/null
 outer volume create --label "$label" "$socket_volume" >/dev/null
-outer run --detach --label "$label" --name "$manager" --privileged     --network "$outer_net" --mount "type=volume,source=$socket_volume,target=/manager"     "$dind" dockerd --host "$nested_endpoint" >/dev/null
+outer run --detach --label "$label" --name "$manager" --privileged \
+    --network "$outer_net" --mount "type=volume,source=$socket_volume,target=/manager" \
+    "$dind" dockerd --host "$nested_endpoint" >/dev/null
 
 for ((attempt=0; attempt<30; attempt++)); do
     if nested info --format '{{.Swarm.LocalNodeState}}' >/dev/null 2>&1; then
@@ -98,7 +115,155 @@ nested swarm init --advertise-addr eth0 >/dev/null
 [[ "$(engine_identity)" == "$identity" ]]
 printf 'PASS isolated single-node Docker Swarm over its private Unix socket\n'
 
-if [[ "${2:-}" != --bootstrap-only ]]; then
-    printf 'The Phase 1 CLI adapter has not been wired into this runner\n' >&2
-    exit 2
-fi
+if [[ "${2:-}" == --bootstrap-only ]]; then exit 0; fi
+
+python_image=docker.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+cluster_id=$(nested info --format '{{.Swarm.Cluster.ID}}')
+node_id=$(nested info --format '{{.Swarm.NodeID}}')
+case "$(nested info --format '{{.Architecture}}')" in
+    aarch64|arm64) architecture=aarch64 ;;
+    x86_64|amd64) architecture=amd64 ;;
+    *) printf 'Unsupported test platform\n' >&2; exit 2 ;;
+esac
+overlay=$(nested network create --driver overlay --internal --attachable \
+    --label "$label" "$prefix-apps")
+[[ "$(nested network inspect --format '{{.Scope}}|{{.Driver}}|{{.Internal}}' "$overlay")" \
+    == 'swarm|overlay|true' ]]
+images=$(python3 "$here/checks.py" images)
+while IFS= read -r image; do
+    nested pull "$image" >/dev/null
+done <<< "$images"
+nested pull "$python_image" >/dev/null
+outer volume create --label "$label" "$state_volume" >/dev/null
+outer run --rm --label "$label" --name "$setup" --network "$outer_net" \
+    --mount "type=volume,source=$state_volume,target=/lab" \
+    --mount "type=bind,source=$here,target=/probe,readonly" \
+    "$python_image" python -m pip install --disable-pip-version-check --no-cache-dir \
+    --require-hashes --only-binary=:all: --target /lab/deps -r /probe/requirements.txt >/dev/null
+
+stage() {
+    outer run --rm --label "$label" --name "$setup" --network none \
+        --mount "type=volume,source=$state_volume,target=/lab" \
+        --mount "type=bind,source=$here,target=/probe,readonly" \
+        "$python_image" python -B /probe/checks.py "$@"
+}
+
+launch_controller() {
+    outer run --detach --label "$label" --name "$controller" --network none \
+        --cap-drop ALL --read-only --security-opt no-new-privileges \
+        --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+        --mount "type=bind,source=$package,target=/app/hassfleet,readonly" \
+        --mount "type=bind,source=$here,target=/probe,readonly" \
+        --mount "type=volume,source=$state_volume,target=/lab" \
+        --mount "type=volume,source=$socket_volume,target=/manager,readonly" \
+        --env PYTHONPATH=/app:/lab/deps "$python_image" \
+        python -B -m hassfleet --config /lab/config.json >/dev/null
+}
+
+api() {
+    outer exec "$controller" python -B /probe/checks.py request /lab "$@"
+}
+
+wait_for() {
+    local attempt
+    for ((attempt=0; attempt<40; attempt++)); do
+        if "$@" >/dev/null 2>&1; then return; fi
+        sleep 1
+    done
+    "$@"
+}
+
+app=/addons/local_whoami
+service=
+service_check() {
+    nested service inspect "$service" | python3 "$here/checks.py" service "$overlay" "$@"
+}
+running_container() {
+    nested ps --quiet --no-trunc --filter "label=com.docker.swarm.service.id=$service"
+}
+running() {
+    [[ "$(running_container)" =~ ^[0-9a-f]{64}$ ]]
+}
+replaced() {
+    local candidate
+    candidate=$(running_container) || return 1
+    [[ "$candidate" =~ ^[0-9a-f]{64}$ && "$candidate" != "$1" ]]
+}
+stopped() {
+    local candidate
+    service_check "$1" 0 || return 1
+    candidate=$(running_container) || return 1
+    [[ -z "$candidate" ]]
+}
+empty_swarm() {
+    local services
+    services=$(nested service ls --quiet) || return 1
+    [[ -z "$services" ]]
+}
+overlay_probe() {
+    local name
+    name=$(nested service inspect --format '{{.Spec.Name}}' "$service")
+    nested run --rm --label "$label" --network "$overlay" --cap-drop ALL --read-only \
+        --user 65534:65534 --security-opt no-new-privileges \
+        "$python_image" python -B -c 'import sys
+from http.client import HTTPConnection
+session = HTTPConnection(sys.argv[1], 80, timeout=3)
+session.request("GET", "/")
+response = session.getresponse()
+assert response.status == 200
+assert b"Hostname:" in response.read(16384)
+' "$name"
+}
+
+stage configure /lab "$architecture" "$cluster_id" "$node_id" "$overlay" "$prefix"
+launch_controller
+wait_for api GET /store --contains local_whoami
+api POST "$app/install" --credentials none
+api POST "$app/install" --credentials wrong
+empty_swarm
+printf 'PASS native-shaped store with denied unauthenticated and mismatched bearer writes\n'
+
+api POST "$app/install"
+service=$(nested service ls --quiet --no-trunc)
+[[ "$service" =~ ^[a-z0-9]{25}$ ]]
+wait_for stopped 1.10.4
+api GET "$app/info" --contains local_whoami --contains 1.10.4
+printf 'PASS stopped install, pinned digest and no published ports, mounts, or elevated capabilities\n'
+
+api POST "$app/start"
+wait_for running
+wait_for service_check 1.10.4 1
+wait_for overlay_probe
+wait_for api GET "$app/logs" --logs --contains 'Starting up on port 80'
+first=$(running_container)
+printf 'PASS start, verified nested task, private-overlay HTTP and native-shaped logs\n'
+
+api POST "$app/restart"
+wait_for replaced "$first"
+wait_for service_check 1.10.4 1
+wait_for overlay_probe
+restarted=$(running_container)
+printf 'PASS restart replaced the running task\n'
+
+remove_owned container "$controller"
+stage upgrade /lab
+launch_controller
+wait_for api GET /store --contains local_whoami --contains 1.11.0
+api GET "$app/info" --contains local_whoami --contains 1.10.4
+[[ "$(running_container)" == "$restarted" ]]
+printf 'PASS cold controller replacement recovered the existing app task and persisted installed version\n'
+
+api POST "$app/update"
+wait_for service_check 1.11.0 1
+wait_for replaced "$restarted"
+wait_for overlay_probe
+api GET "$app/info" --contains local_whoami --contains 1.11.0
+printf 'PASS update moved the running service to the second admitted image digest\n'
+
+api POST "$app/stop"
+wait_for stopped 1.11.0
+wait_for api POST "$app/uninstall"
+wait_for empty_swarm
+api GET /store --contains local_whoami
+[[ "$(engine_identity)" == "$identity" ]]
+printf 'PASS stop and remove with the catalog entry retained and the outer engine unchanged\n'
