@@ -97,6 +97,14 @@ remove_labeled() {
     return "$status"
 }
 
+no_labeled_objects() {
+    local kind ids
+    for kind in service container config network; do
+        ids=$("${engine[@]}" "$kind" ls --quiet --filter "label=$label") || return 1
+        [[ -z "$ids" ]] || return 1
+    done
+}
+
 cleanup() {
     [[ -d "$state" && ! -L "$state" && -f "$state/.owner" && ! -L "$state/.owner" &&
         "$(< "$state/.owner")" == "$owner" ]] || fail 'This run does not own the scratch directory'
@@ -104,6 +112,7 @@ cleanup() {
     remove_labeled container || return 1
     wait_for remove_labeled config || return 1
     wait_for remove_labeled network || return 1
+    wait_for no_labeled_objects || return 1
     rm -rf -- "$state" || return 1
     printf '%s\n' 'PASS removed the owned ingress lab objects and scratch'
 }
@@ -135,7 +144,7 @@ case "$action" in
         trap 'exit 143' TERM
         mkdir -- "$state/config" "$state/socket"
         cat > "$state/config/configuration.yaml" <<'CONFIG'
-default_config:
+frontend:
 http:
   server_host: [127.0.0.1]
   server_port: 80
@@ -145,7 +154,9 @@ CONFIG
         echo_token=$(openssl rand -hex 24)
         file_route=$(openssl rand -hex 16)
         echo_route=$(openssl rand -hex 16)
-        "${engine[@]}" pull "$ha" >/dev/null
+        if ! "${engine[@]}" image inspect "$ha" >/dev/null 2>&1; then
+            "${engine[@]}" pull "$ha" >/dev/null
+        fi
         "${engine[@]}" network create --label "$label" --driver bridge --subnet 10.71.0.0/24 \
             --opt com.docker.network.bridge.enable_ip_masquerade=false "$control_net" >/dev/null
         "${engine[@]}" network create --label "$label" --driver overlay --internal --attachable \
