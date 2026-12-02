@@ -1,0 +1,36 @@
+GET /store 401
+GET /store 401
+POST /store/addons/core_mosquitto/install 501
+GET /supervisor/ping 200
+POST /supervisor/update 400
+GET /info 200
+GET /core/info 200
+GET /supervisor/info 200
+GET /os/info 200
+GET /host/info 200
+GET /store 200
+GET /network/info 200
+GET /ingress/panels 200
+GET /mounts 200
+GET /jobs/info 200
+GET /addons 200
+POST /core/options 501
+POST /supervisor/options 501
+GET /resolution/info 200
+GET /mounts 200
+GET /discovery 200
+POST /supervisor/options 501
+POST /supervisor/options 200 source=core/aiohasupervisor
+GET /addons 200 source=core.websocket_api
+GET /store 200 source=core.websocket_api
+GET /store 200 source=core.websocket_api
+GET /addons 200 source=core.websocket_api
+GET /store 200 source=core.websocket_api
+GET /store 401 source=-
+GET /store 401 source=-
+GET /store 200 source=-
+POST /store/addons/core_mosquitto/install 501 source=-
+GET /store 401 source=-
+GET /store 401 source=-
+GET /store 200 source=-
+POST /store/addons/core_mosquitto/install 501 source=-

@@ -1,0 +1,2 @@
+locator.waitFor: Timeout 15000ms exceeded.
+  - waiting for getByText('Mosquitto broker', { exact: true }).first() to be visible

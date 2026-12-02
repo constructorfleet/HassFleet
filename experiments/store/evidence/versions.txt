@@ -1,0 +1,2 @@
+Core 2026.11.3 | frontend 20261028.8 | aiohasupervisor 0.8.1
+Docker API 1.56 | Engine 29.9.3 | linux/arm64

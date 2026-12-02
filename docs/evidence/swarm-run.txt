@@ -1,0 +1,13 @@
+LAB hassfleet-swarm-6d75ba651ff2
+hassfleet-swarm-6d75ba651ff2-manager Ready Active
+hassfleet-swarm-6d75ba651ff2-worker Ready Active
+
+PASS: app fixture denies absent credentials, cross-app options and manager access over overlay
+PASS: stock manifest mapped to an installed, stopped Swarm service
+PASS: configured local MQTT account, started broker, read retained message over overlay, retrieved logs
+PASS: source task stopped and its daemon remained reachable
+hassfleet-swarm-6d75ba651ff2-worker Running Running 2 seconds ago
+PASS: retained message survived clean migration to worker over shared lab volume
+PASS: lost worker was still running its task; fixed placement held the successor
+PASS: operator confirmed old node shutdown before starting replacement
+PASS: removed the Swarm service

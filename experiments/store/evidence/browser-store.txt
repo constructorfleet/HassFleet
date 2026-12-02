@@ -1,0 +1,7 @@
+- Page URL: http://127.0.0.1:18123/config/apps/available
+- Page Title: Apps – Home Assistant
+      - generic [ref=f6e113]: App store
+          - heading "Official apps" [level=1] [ref=f6e132]
+            - generic "Not installed" [ref=f6e139]
+              - generic [ref=f6e142]: Mosquitto broker
+              - generic [ref=f6e144]: An Open Source MQTT broker

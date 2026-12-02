@@ -1,0 +1,4 @@
+PASS Core forwards cookie-less ingress and gateway denies HTTP 401
+PASS Core rejects unauthenticated WebSocket session requester
+PASS HA-authenticated user session opens genuine File editor HTML
+PASS Core forwards invalid session cookie and gateway denies HTTP 401

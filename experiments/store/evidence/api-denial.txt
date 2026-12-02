@@ -1,0 +1,4 @@
+GET /store bearer missing 401
+GET /store bearer invalid 401
+GET /store bearer valid 200
+POST Mosquitto install bearer valid 501
