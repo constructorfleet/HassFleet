@@ -12,7 +12,7 @@ ruff check experiments/phase-one
 bash experiments/phase-one/run.sh desktop-linux
 ```
 
-The live runner exited zero with these observations.
+A repeat at integrated commit `013c110` also exited zero. Both runs recorded these observations.
 
 ```text
 PASS isolated single-node Docker Swarm over its private Unix socket
