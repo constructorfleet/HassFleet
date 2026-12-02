@@ -2,6 +2,8 @@
 
 This adapter repeats the [native Mosquitto lifecycle experiment](../lifecycle/README.md) on two explicitly assigned, disposable Linux guests. The outer Proxmox host and existing Swarms stay outside the harness. A fresh stock Core uses the manager's host network and binds its UI to loopback and the assigned guest LAN address. A caps-dropped gateway binds directly to `127.0.0.1:18082` and serves the existing lifecycle contract. It sees only the fixed-operation broker socket. The broker has the local lab Engine socket and no network. The app and its scoped API use a distinct private overlay. The second guest independently tests MQTT and denial of access to the loopback gateway.
 
+[Linux guest run evidence](evidence.md) records the authenticated Core API path and the remaining browser check.
+
 ## Prerequisites and stages
 
 The lab owner must assign both guest SSH destinations, verified hostnames, IPv4 addresses, and a fresh staging directory. Prepare a disposable two-node Swarm first with those addresses, a manager listening at port 2377, and an unoccupied `/lab` on the manager for the existing broker's fixed bind paths. The scripts require Bash, OpenSSL, curl, iproute2 and local root access to Docker on the guests, plus pinned Playwright CLI and Chromium on the operator workstation. Use a disposable account and invalidate it during lab teardown.
@@ -33,6 +35,22 @@ The lab owner must assign both guest SSH destinations, verified hostnames, IPv4 
 6. Run `browser.sh "$RUN_ID" 18124 close`, close the tunnel, then run the manager's `guest.sh cleanup manager ...` when no other approved test is using Core. This removes the per-run containers, overlay, state directory, and `/lab` only when the guard marker belongs to this run. VM shutdown and cluster teardown are separate owner actions.
 
 Record the two guest identities, Core host-network inspection, browser phase results, manager checks and worker overlay result. Keep credential commands and raw logs out of the evidence. This adapter exercises one app on the reachable manager with the worker as a data-plane peer. It does not implement placement migration, fencing, CephFS, app ingress, or general Supervisor semantics.
+
+## Stock Core API fallback
+
+When an SSH relay cannot load the stock browser UI, run `assert_core.py` on the signed-off manager in the pinned Core image using host networking, a read-only root filesystem, and no capabilities. Mount the script as readable test source at `/probe.py` and the existing private owner password as a read-only file at `/owner-password`.
+
+```bash
+sudo docker --host unix:///var/run/docker.sock run --rm --network host --read-only --cap-drop ALL \
+  --security-opt no-new-privileges \
+  --mount "type=bind,source=$STAGED_ASSERT_CORE,target=/probe.py,readonly" \
+  --mount "type=bind,source=/var/tmp/hassfleet-linux-lifecycle-$RUN_ID/owner-password,target=/owner-password,readonly" \
+  --entrypoint python \
+  ghcr.io/home-assistant/home-assistant@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847 \
+  -u -B /probe.py start --password-file /owner-password
+```
+
+After collecting independent manager, worker and concurrent LAN evidence, repeat this command with `finish` to stop and uninstall. Run the assigned manager's `guest.sh check ... remove` independently. This exercises real Core owner OAuth, Supervisor WebSocket routes and the authenticated Core HTTP log route. The live Linux browser remains a separate check.
 
 ## Checks
 
