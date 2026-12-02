@@ -35,12 +35,11 @@ class Engine:
                     raise web.HTTPServiceUnavailable(
                         text="Lab Engine refused the operation"
                     )
+                body = await response.read()
                 if raw:
-                    return await response.read()
-                if response.status == 204:
-                    return None
-                return await response.json()
-        except (ClientError, TimeoutError):
+                    return body
+                return json.loads(body) if body else None
+        except (ClientError, TimeoutError, json.JSONDecodeError):
             raise web.HTTPServiceUnavailable(text="Lab Engine unavailable") from None
 
 
@@ -91,7 +90,7 @@ class Mosquitto:
         return {
             "installed": True,
             "state": state,
-            "options": {"debug": self.options()["debug"]},
+            "options": {"require_certificate": self.options()["require_certificate"]},
         }
 
     async def install(self):
@@ -145,13 +144,15 @@ class Mosquitto:
             },
         )
 
-    async def configure(self, service, debug):
+    async def configure(self, service, require_certificate):
         if (
             service["Spec"]["Mode"]["Replicated"]["Replicas"]
             or await self.running_tasks()
         ):
             raise web.HTTPConflict(text="Stop the lab broker before editing")
-        self.write_options({**self.options(), "debug": debug})
+        self.write_options(
+            {**self.options(), "require_certificate": require_certificate}
+        )
 
     async def scale(self, service, count):
         spec = service["Spec"]
@@ -205,8 +206,8 @@ def create_app(socket, root, node, network, app_token):
         if verb == "configure":
             if (
                 not isinstance(payload, dict)
-                or set(payload) != {"debug"}
-                or type(payload["debug"]) is not bool
+                or set(payload) != {"require_certificate"}
+                or type(payload["require_certificate"]) is not bool
             ):
                 raise web.HTTPBadRequest(
                     text="Expected the admitted Boolean lab option"
@@ -222,7 +223,7 @@ def create_app(socket, root, node, network, app_token):
             if not service:
                 raise web.HTTPNotFound(text="Lab broker is absent")
             if verb == "configure":
-                await broker.configure(service, payload["debug"])
+                await broker.configure(service, payload["require_certificate"])
             elif verb == "start":
                 await broker.scale(service, 1)
             elif verb == "stop":

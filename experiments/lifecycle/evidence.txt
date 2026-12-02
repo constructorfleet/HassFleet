@@ -1,0 +1,26 @@
+LAB hassfleet-lifecycle-34489b27
+SWARM hassfleet-lifecycle-34489b27-manager Ready
+SWARM hassfleet-lifecycle-34489b27-worker Ready
+BROWSER PASS onboard
+BROWSER PASS install
+SWARM PASS manifest-pinned installation created a stopped service
+BROWSER PASS configure
+SWARM PASS the native configuration save changed the runtime options file
+BROWSER PASS start
+TASK hassfleet-lifecycle-34489b27-manager Running Running 8 seconds ago
+SWARM PASS stock app consumed the TLS setting and a different node exchanged MQTT data
+BROWSER PASS logs
+BROWSER PASS stop
+SWARM PASS fixed-placement task is stopped on its reachable Engine
+BROWSER PASS remove
+SWARM PASS native uninstall removed the Swarm service
+BROWSER PASS catalog-reset
+POST /addons/core_mosquitto/install 200
+POST /addons/core_mosquitto/options/validate 200
+POST /addons/core_mosquitto/options 200
+POST /addons/core_mosquitto/options/validate 200
+POST /addons/core_mosquitto/start 200
+GET /addons/core_mosquitto/logs 200
+GET /addons/core_mosquitto/logs/follow 200
+POST /addons/core_mosquitto/stop 200
+POST /addons/core_mosquitto/uninstall 200
