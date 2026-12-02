@@ -84,11 +84,18 @@ wait_for() {
     return 1
 }
 
+list_labeled() {
+    local kind=$1
+    local -a flags=()
+    if [[ "$kind" == container ]]; then flags=(--all); fi
+    "${engine[@]}" "$kind" ls --quiet "${flags[@]}" --filter "label=$label"
+}
+
 remove_labeled() {
     local kind=$1 ids item status=0
     local -a flags=()
     if [[ "$kind" == container ]]; then flags=(--force); fi
-    ids=$("${engine[@]}" "$kind" ls --quiet --filter "label=$label") || return
+    ids=$(list_labeled "$kind") || return
     while IFS= read -r item; do
         if [[ -n "$item" ]]; then
             "${engine[@]}" "$kind" rm "${flags[@]}" "$item" >/dev/null || status=1
@@ -100,7 +107,7 @@ remove_labeled() {
 no_labeled_objects() {
     local kind ids
     for kind in service container config network; do
-        ids=$("${engine[@]}" "$kind" ls --quiet --filter "label=$label") || return 1
+        ids=$(list_labeled "$kind") || return 1
         [[ -z "$ids" ]] || return 1
     done
 }
