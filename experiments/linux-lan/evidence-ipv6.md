@@ -36,6 +36,14 @@ The stock administrator WebSocket subscriptions acknowledged and returned these 
 
 At 08:32:16 the worker recorded an HTTP 200 descriptor request from Core’s link-local address. Core resolved interface scope ID 2 for the SSDP descriptor and reported its synthetic friendly name. The test used unsolicited SSDP advertisements. Active M-SEARCH response handling was outside the fixture profile.
 
+## Concurrent browser-driven app run
+
+A second fixture with marker `ipv6-live-8df89a9a-b` supplied a fresh IPv6-only AAAA record. The Core guest’s `ens18` capture saw the new mDNS advertisement to `ff02::fb:5353` at 08:39:19.864 and SSDP NOTIFY to `ff02::c:1900` at 08:39:20.317. The worker recorded Core’s scoped IPv6 descriptor GET 200 at 08:39:20.
+
+After the stock browser Start action succeeded, the manager showed both the real `core-mosquitto` service and its `hflc-8df89a9a-app-api` overlay service at 1/1. On that same Core instance, the bounded diagnostic probe at 08:40:08.035–08.783 returned the new mDNS marker with `fe80::f6:abff:fec3:391a%2` and the named SSDP root device at `http://[fe80::f6:abff:fec3:391a%2]:18084/ipv6-live-8df89a9a-b.xml`. Its exit status was zero. The app's browser lifecycle then resumed.
+
+The IPv6 descriptor listener closed and both IPv6 staging directories were removed. The guest interfaces and addresses stayed in their existing configuration.
+
 ## Scope
 
 The diagnostic mDNS subscription sees records before Core's integration-discovery code searches for a non-link-local primary address. A valid link-local-only mDNS record can appear in diagnostic observations while the integration path skips it. The fixture supplies protocol markers and a static UPnP description. Actual device enrollment, routed IPv6, cross-link multicast, Matter commissioning and Thread reachability require their own evidence. [Core processing](https://github.com/home-assistant/core/blob/92da9f154079459b9e547126f9bd9fce726de16a/homeassistant/components/zeroconf/discovery.py#L136-L165), [Core diagnostic dispatch order](https://github.com/home-assistant/core/blob/92da9f154079459b9e547126f9bd9fce726de16a/homeassistant/components/zeroconf/discovery.py#L331-L351), [SSDP scope repair](https://github.com/StevenLooman/async_upnp_client/blob/0.49.0/async_upnp_client/ssdp.py#L70-L91).
