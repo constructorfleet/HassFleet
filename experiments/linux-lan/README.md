@@ -122,4 +122,4 @@ ruff format --check experiments/linux-lan
 ruff check experiments/linux-lan
 ```
 
-The [Desktop Linux smoke](evidence-desktop.md) records separate stock Core discovery and witness HTTP checks. Use the two-guest procedure for Phase 0 acceptance.
+See the [VLAN IPv6 observations](evidence-ipv6.md) for wire and stock Core results. The [Desktop Linux smoke](evidence-desktop.md) records separate stock Core discovery and witness HTTP checks. Use the two-guest procedure for Phase 0 acceptance.
