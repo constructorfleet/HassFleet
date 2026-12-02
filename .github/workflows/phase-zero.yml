@@ -17,7 +17,7 @@ jobs:
         run: |
           git show --format= --check HEAD
           find experiments -name '*.sh' -print0 | xargs -0 shellcheck
-          node --check experiments/store/tests/assert-store.js
+          find experiments -name '*.js' -print0 | xargs -0 -n 1 node --check
           bash experiments/swarm/test.sh
           python3 -m unittest discover -s experiments/swarm
       - name: Check fixture formatting and Linux LAN tests
@@ -27,6 +27,13 @@ jobs:
           "$RUNNER_TEMP/hassfleet-checks/bin/python" -m unittest discover -s experiments/linux-lan
           "$RUNNER_TEMP/hassfleet-checks/bin/ruff" format --check experiments
           "$RUNNER_TEMP/hassfleet-checks/bin/ruff" check experiments
+      - name: Check the scoped lifecycle broker contract
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/experiments/lifecycle:/probe:ro" -w /probe --entrypoint python \
+            ghcr.io/home-assistant/home-assistant@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847 \
+            -B -m unittest test_broker
       - name: Scan files for secrets
         run: |
           docker run --rm -v "$PWD:/repo:ro" \
