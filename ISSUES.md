@@ -24,7 +24,7 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 
 - HF-01 has a pinned source trace and catalog proof. Convert the relevant routes into differential contract tests under HF-05.
 - HF-02 has a working manifest-to-service experiment with clean migration and a separate [stock browser lifecycle run](experiments/lifecycle/evidence.txt). Repeat together on the Linux guest profile.
-- HF-03 has bridge HTTP ingress and app API fixture denials. Distributed ingress, app WebSockets, rotation and authorization remain open.
+- HF-03 has scoped HTTP and synthetic WebSocket ingress across nested nodes, Core role resolution over its reverse socket, and app API denials. Relay readdressing, token and session rotation, and the integrated Linux guest profile remain open.
 - HF-04 has a nested compute partition, verified local fence, and synthetic discovery and ownership witness checks. Continue on disposable Linux guests after the [Proxmox ACL preflight](docs/evidence/proxmox-preflight.md) passes. Exercise deployed guest discovery, independent power fencing and the approved storage profile in that environment.
 - HF-05 has a local quality baseline and runtime transcripts. Close it after the integrated acceptance run and review of digest-specific scan findings.
 - HF-06 records a NO-GO for Phase 1. Reopen the decision after HF-02 through HF-05 produce passing gate evidence on one versioned profile.
