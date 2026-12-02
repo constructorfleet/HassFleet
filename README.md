@@ -2,6 +2,8 @@
 
 HassFleet is the working name for a feasibility project to run Home Assistant Core and compatible Home Assistant apps as Docker Swarm services while preserving the native app experience where the contracts allow it.
 
-Phase 0 establishes whether the native path is viable. It requires reproducible evidence before any production implementation or selection of an upstream fork. Home Assistant OS is the supported deployment with Supervisor and apps. See the [Home Assistant installation types](https://contributors.home-assistant.io/os/installation-types/).
+[Phase 0 report](docs/phase-0.md) · [Decision record](docs/adr/0001-supervisor-compatibility-gate.md) · [Engineering backlog](ISSUES.md)
 
-See [repository instructions](AGENTS.md) and the [engineering backlog](ISSUES.md).
+Phase 1 is gated. The isolated experiments cover the [stock app store](experiments/store/README.md), [real Mosquitto lifecycle in Swarm](experiments/swarm/README.md), and [File editor ingress backend](experiments/ingress/README.md).
+
+HassFleet is an independent feasibility project. Home Assistant OS is the supported deployment with Supervisor and apps. [Home Assistant installation types](https://contributors.home-assistant.io/os/installation-types/).

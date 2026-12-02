@@ -20,4 +20,13 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 | HF-41 | 4 | Hardware and migration | Add optional endpoint registry for native serial TCP, test external OTBR and ESPHome Bluetooth proxy, and build and rehearse Supervised backup migration and reversal. |
 | HF-42 | 4 | Release | Publish compatibility documentation, gated release workflow, SBOMs, image signing/verification and upgrade testing. |
 
+## Phase 0 status
+
+- HF-01 has a pinned source trace and catalog proof. Convert the relevant routes into differential contract tests under HF-05.
+- HF-02 has a working manifest-to-service experiment with clean migration. The live bridge between the native Install button and Swarm actions remains open.
+- HF-03 has bridge HTTP ingress and app API fixture denials. Distributed ingress, app WebSockets, rotation and authorization remain open.
+- HF-04 has a nested compute partition and verified local fence. Continue only on disposable Linux nodes and an isolated LAN. Exercise CephFS and effect-side fencing in that environment.
+- HF-05 has a local quality baseline and runtime transcripts. Close it after the integrated acceptance run and review of digest-specific scan findings.
+- HF-06 records a NO-GO for Phase 1. Reopen the decision after HF-02 through HF-05 produce passing gate evidence on one versioned profile.
+
 Phases 1–4 remain gated by HF-06 and owner approval. Each phase requires green checks for touched contracts and an explicit acceptance review.

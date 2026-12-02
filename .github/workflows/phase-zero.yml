@@ -1,0 +1,54 @@
+name: Phase 0 experiment checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Check shell scripts and isolated fixture behavior
+        run: |
+          git show --format= --check HEAD
+          find experiments -name '*.sh' -print0 | xargs -0 shellcheck
+          node --check experiments/store/tests/assert-store.js
+          bash experiments/swarm/test.sh
+          python3 -m unittest discover -s experiments/swarm
+      - name: Check fixture formatting and lint
+        run: |
+          python3 -m venv "$RUNNER_TEMP/hassfleet-checks"
+          "$RUNNER_TEMP/hassfleet-checks/bin/pip" install ruff==0.17.6
+          "$RUNNER_TEMP/hassfleet-checks/bin/ruff" format --check experiments
+          "$RUNNER_TEMP/hassfleet-checks/bin/ruff" check experiments
+      - name: Scan files for secrets
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir --redact --no-banner /repo
+  images:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+        image:
+          - ghcr.io/home-assistant/home-assistant:2026.11.3@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847
+          - ghcr.io/home-assistant/app-mosquitto:7.1.3@sha256:f126117ec9499f6b872f746255d68a7b44398ac1181dae47cc5ef39d2ffefcc1
+          - ghcr.io/home-assistant/app-configurator:6.3.1@sha256:95003ec498bf6060e9bfcbd1ad71da67051fdd2088e163abceae687419702f95
+    steps:
+      - name: Scan pinned platform image
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --scanners vuln --image-src remote --platform "$PLATFORM" \
+            --severity HIGH,CRITICAL --exit-code 1 "$IMAGE"
