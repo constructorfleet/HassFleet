@@ -21,6 +21,7 @@ jobs:
           bash experiments/swarm/test.sh
           bash experiments/linux-lifecycle/test.sh
           bash experiments/linux-ingress/test.sh
+          bash experiments/encrypted-overlay/test.sh
           python3 -m unittest discover -s experiments/swarm
           python3 -m unittest discover -s experiments/linux-storage
           python3 -m unittest discover -s experiments/credential-lifecycle
