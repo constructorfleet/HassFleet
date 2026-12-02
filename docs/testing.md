@@ -11,7 +11,7 @@ Start each change with a red acceptance check at the same interface the caller u
 | Security and supply chain | Secrets scan, dependency and SBOM vulnerability scan, OCI index and platform images, signature/provenance, cross-app isolation, untrusted manifest/path rejection | Scan results and approvals tied to immutable digests. Run both supported platforms. |
 | Recovery and release | Quorum loss, asymmetric partition, storage/radio fencing, backup and rollback, stale-owner recovery | Previous owner demonstrably loses side effects before reassignment. Restore an isolated backup and compare data integrity. |
 
-Use the CI workflow for static and fixture checks and the runnable experiments for the lab. Online image scanning can run manually in CI. Before any release turn that scan into a required gate with reviewed, time-bounded exceptions and provenance verification. The Phase 0 fixtures use the Python and Ruby standard libraries. Reproduction tools such as Ruff, browser automation and container base images are separate dependencies.
+Use the CI workflow for static and fixture checks and the runnable experiments for the lab. Online image scanning can run manually in CI. Before any release turn that scan into a required gate with reviewed, time-bounded exceptions and provenance verification. The bridge and Swarm fixtures use the Python and Ruby standard libraries. The Linux LAN fixture pins its Python dependencies. Reproduction tools such as Ruff, browser automation and container base images are separate dependencies.
 
 ## Local image scan snapshot
 

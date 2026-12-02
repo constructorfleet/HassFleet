@@ -20,10 +20,11 @@ jobs:
           node --check experiments/store/tests/assert-store.js
           bash experiments/swarm/test.sh
           python3 -m unittest discover -s experiments/swarm
-      - name: Check fixture formatting and lint
+      - name: Check fixture formatting and Linux LAN tests
         run: |
           python3 -m venv "$RUNNER_TEMP/hassfleet-checks"
-          "$RUNNER_TEMP/hassfleet-checks/bin/pip" install ruff==0.17.6
+          "$RUNNER_TEMP/hassfleet-checks/bin/pip" install ruff==0.17.6 -r experiments/linux-lan/requirements.txt
+          "$RUNNER_TEMP/hassfleet-checks/bin/python" -m unittest discover -s experiments/linux-lan
           "$RUNNER_TEMP/hassfleet-checks/bin/ruff" format --check experiments
           "$RUNNER_TEMP/hassfleet-checks/bin/ruff" check experiments
       - name: Scan files for secrets
