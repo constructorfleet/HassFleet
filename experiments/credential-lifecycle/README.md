@@ -8,6 +8,8 @@ bash run.sh desktop-linux
 
 The runner creates a disposable two-node Swarm inside the Docker Desktop VM. The manager hosts pinned Core and the credential fixture. The worker hosts pinned File editor and a separate echo app. The fixtures use the catalog and private reverse Core socket from the [earlier Swarm experiment](../ingress-swarm/README.md). Core, File editor and each app-specific overlay have distinct identities. The runner publishes no ports and removes its labeled outer lab resources. Nested Engine containers are privileged for Docker-in-Docker. The workloads have regular task permissions and receive no Engine socket.
 
+The Linux ARM64 nested Swarm run passed every assertion. See the [sanitized evidence](evidence.md).
+
 ## Acceptance checks
 
 | Check | Observable result |
@@ -21,7 +23,7 @@ The runner creates a disposable two-node Swarm inside the Docker Desktop VM. The
 
 The operator replaces the credential file inside the isolated manager, outside the rendered application API. The gateway reads one complete authority snapshot on each request and fails closed if the file is absent or malformed. Under the pinned Supervisor 2026.12.0 contract, missing bearer credentials use HTTP 401 and a supplied bearer with no matching principal uses HTTP 403. The integration test uses HTTP/TCP app credentials. Socket-only clients and per-app socket delivery, identity, and cleanup require separate evidence. [Pinned upstream middleware](https://github.com/home-assistant/supervisor/blob/8ee64eb99ba042c58a0321e11d3af9f88bce7599/supervisor/api/middleware/security.py#L360-L389).
 
-The test verifies denial on later HTTP requests and a newly opened WebSocket, and leaves live-stream cancellation, replica-wide rotation, crash recovery, credential persistence, secret distribution, and unbounded session population outside the fixture. The short absolute TTL makes expiry observable. Upstream Supervisor uses sliding validation and a longer default TTL. [Pinned upstream session implementation](https://github.com/home-assistant/supervisor/blob/8ee64eb99ba042c58a0321e11d3af9f88bce7599/supervisor/ingress.py#L125-L171).
+The test verifies expired and revoked cookies on later HTTP requests and stock Core validation calls. Its separate WebSocket test covers authenticated echo and missing-cookie denial. Live-stream cancellation, replica-wide rotation, crash recovery, credential persistence, secret distribution, and unbounded session population remain outside the fixture. The short absolute TTL makes expiry observable. Upstream Supervisor uses sliding validation and a longer default TTL. [Pinned upstream session implementation](https://github.com/home-assistant/supervisor/blob/8ee64eb99ba042c58a0321e11d3af9f88bce7599/supervisor/ingress.py#L125-L171).
 
 ## File editor admission concern
 
