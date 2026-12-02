@@ -17,7 +17,8 @@ jobs:
         run: |
           git show --format= --check HEAD
           find experiments -name '*.sh' -print0 | xargs -0 shellcheck
-          find experiments -name '*.js' -print0 | xargs -0 -n 1 node --check
+          find experiments \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n 1 node --check
+          node --test experiments/linux-lifecycle/test_browser_guest.mjs
           bash experiments/swarm/test.sh
           bash experiments/linux-lifecycle/test.sh
           bash experiments/linux-ingress/test.sh
