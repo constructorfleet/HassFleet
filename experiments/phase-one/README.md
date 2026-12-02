@@ -38,3 +38,5 @@ ruff format --check experiments/phase-one
 ruff check experiments/phase-one
 bash experiments/phase-one/run.sh desktop-linux --bootstrap-only
 ```
+
+See the [live smoke evidence](evidence.md).
