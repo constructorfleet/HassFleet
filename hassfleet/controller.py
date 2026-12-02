@@ -205,12 +205,18 @@ class Controller:
         )
         try:
             observed = self._runtime.observe(slug)
-            state = observed["state"] if observed else "stopped"
         except RuntimeError:
-            state = "unknown"
+            observed = None
+        observed_image = observed["image"] if observed else None
+        state = (
+            observed["state"]
+            if observed and observed_image == record["image"]
+            else "unknown"
+        )
         return {
             **release,
             "image": record["image"],
+            "observed_image": observed_image,
             "state": state,
             "desired_state": record["target"] if self._admitted(record) else "stopped",
             "version_latest": latest.version if latest else release["version"],

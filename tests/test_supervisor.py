@@ -183,6 +183,9 @@ class SupervisorTests(IsolatedAsyncioTestCase):
         self.assertEqual(entry["slug"], APP)
         self.assertEqual(entry["state"], "stopped")
         self.assertNotIn("options", entry)
+        self.controller.records[APP]["state"] = "starting"
+        installed = await self.read_data("/addons")
+        self.assertEqual(installed["addons"][0]["state"], "startup")
         info = await self.read_data(f"/addons/{APP}/info")
         self.assertEqual(info["options"], {})
         self.assertEqual(info["boot_config"], "manual_only")

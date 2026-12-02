@@ -325,7 +325,7 @@ class _Supervisor:
         }
 
     def installed_entry(self, release, record):
-        state = record["state"]
+        state = "startup" if record["state"] == "starting" else record["state"]
         return {
             **self.app_entry(release, record),
             "detached": release is None,

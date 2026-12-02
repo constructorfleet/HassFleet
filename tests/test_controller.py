@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from unittest.mock import patch
 
 from hassfleet.controller import Controller
 
@@ -133,6 +134,23 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(controller.info(SLUG)["state"], "started")
             self.assertFalse(controller.info(SLUG).get("last_error"))
         self.assertEqual(len(self.runtime.changes), changes)
+
+    def test_unapplied_update_does_not_report_the_old_task_as_started(self):
+        with self.open() as controller:
+            controller.install(SLUG)
+            controller.start(SLUG)
+            self.catalog.release = replace(self.catalog.release, version="1.1.0")
+            with (
+                patch.object(self.runtime, "apply", side_effect=RuntimeError),
+                self.assertRaises(RuntimeError),
+            ):
+                controller.update(SLUG)
+            info = controller.info(SLUG)
+            self.assertEqual(info["desired_state"], "started")
+            self.assertEqual(info["state"], "unknown")
+            self.assertEqual(info["observed_image"], OLD)
+            self.assertEqual(controller.reconcile(), {})
+            self.assertEqual(controller.info(SLUG)["state"], "started")
 
     def test_revoked_admission_quiesces_existing_service(self):
         with self.open() as controller:
