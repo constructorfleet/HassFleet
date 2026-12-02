@@ -11,6 +11,7 @@ case "${0##*/}" in
     hostname) printf 'hf-test-manager\n' ;;
     ip) printf 'inet 10.0.14.70/24\n' ;;
     docker)
+        [[ -z "${DOCKER_CONTEXT:-}" && -z "${DOCKER_HOST:-}" ]] || exit 9
         printf '%s\n' "$*" >> "$SHIM_CALLS"
         case "$*" in
             *Swarm.LocalNodeState*) printf 'active true linux\n' ;;
@@ -25,6 +26,7 @@ SHIM
     chmod +x "$temporary/$command"
 done
 export PATH="$temporary:$PATH" SHIM_CALLS="$temporary/calls"
+export DOCKER_CONTEXT=foreign DOCKER_HOST=tcp://not-a-lab-engine.invalid:2375
 touch "$SHIM_CALLS"
 # A different host and wrong network identity must fail before consulting Engine.
 if bash "$here/guest.sh" preflight manager 00000aaa hf-wrong 10.0.14.70 hf-test-worker 10.0.14.71; then

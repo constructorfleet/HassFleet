@@ -29,6 +29,7 @@ done
 ip -o -4 addr show scope global |
     awk -v address="$local_ip" '{for (i=1;i<=NF;i++) if ($i=="inet") {split($(i+1), ip, "/"); if (ip[1]==address) found=1}} END {exit !found}' ||
     fail 'Lab guest does not own the assigned IPv4 address'
+unset DOCKER_CONTEXT DOCKER_HOST DOCKER_CERT_PATH DOCKER_TLS_VERIFY
 engine=(docker --host unix:///var/run/docker.sock)
 case "$role" in
     manager)
@@ -87,8 +88,8 @@ case "$action" in
         needs_manager
         [[ ! -e "$state" && ! -L "$state" && ! -e /lab && ! -L /lab ]] ||
             fail 'The broker needs fresh scratch at /lab and its unique run directory'
-        [[ ! "$("${engine[@]}" service ls --format '{{.Name}}')" =~ (^|[[:space:]])core-mosquitto($|[[:space:]]) ]] ||
-            fail 'The dedicated lab service name is already in use'
+        installed=$("${engine[@]}" service ls --format '{{.Name}}')
+        if grep -qxF "$app" <<< "$installed"; then fail 'The dedicated lab service name is already in use'; fi
         if ss -H -lnt '( sport = :18123 or sport = :18082 )' | grep -q .; then
             fail 'One of the assigned lab ports is already in use'
         fi
@@ -189,9 +190,15 @@ web.run_app(app, host="127.0.0.1", port=18082, access_log=None)
                 printf 'PASS native setting persisted in the runtime options file\n'
                 ;;
             start)
-                task=$("${engine[@]}" ps -q --filter "label=com.docker.swarm.service.name=$app")
-                [[ "$task" =~ ^[a-f0-9]{12}$ ]]
-                "${engine[@]}" exec "$task" grep -q '^require_certificate true$' /etc/mosquitto/mosquitto.conf
+                for ((attempt=0; attempt<20; attempt++)); do
+                    task=$("${engine[@]}" ps -q --filter "label=com.docker.swarm.service.name=$app")
+                    if [[ "$task" =~ ^[a-f0-9]{12}$ ]] &&
+                        "${engine[@]}" exec "$task" grep -q '^require_certificate true$' /etc/mosquitto/mosquitto.conf 2>/dev/null; then
+                        break
+                    fi
+                    sleep 1
+                done
+                [[ "$attempt" -lt 20 ]] || fail 'Stock task did not render the admitted TLS option'
                 "${engine[@]}" service ps "$app" --format 'TASK {{.Node}} {{.DesiredState}} {{.CurrentState}}'
                 printf 'PASS real stock app loaded the saved option\n'
                 ;;
@@ -222,6 +229,9 @@ web.run_app(app, host="127.0.0.1", port=18082, access_log=None)
         ;;
     overlay-check)
         [[ "$role" == worker ]] || fail 'Overlay confirmation requires the signed-off worker'
+        curl -fsS --max-time 3 --output /dev/null "http://$peer_ip:18123/" ||
+            fail 'Worker cannot confirm Core is reachable on the signed-off LAN'
+        printf 'PASS stock Core is reachable on its manager LAN address from the worker\n'
         if curl -sS --connect-timeout 2 --max-time 3 --output /dev/null "http://$peer_ip:18082/store" 2>/dev/null; then
             fail 'The Core-to-Supervisor listener is unexpectedly reachable from the LAN'
         fi
