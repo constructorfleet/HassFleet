@@ -22,6 +22,7 @@ jobs:
           bash experiments/linux-lifecycle/test.sh
           bash experiments/linux-ingress/test.sh
           python3 -m unittest discover -s experiments/swarm
+          python3 -m unittest discover -s experiments/linux-storage
       - name: Check fixture formatting and Linux LAN tests
         run: |
           python3 -m venv "$RUNNER_TEMP/hassfleet-checks"
