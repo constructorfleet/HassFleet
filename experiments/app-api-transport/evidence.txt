@@ -1,0 +1,10 @@
+December 2, 2026. Docker Desktop Engine 29.9.3 linux/aarch64.
+
+PASS Mosquitto: stock curl retrieves the mounted Unix-socket response
+PASS Mosquitto: embedded Bashio requires TCP for app options
+PASS Mosquitto: embedded Bashio reads app options via authenticated TCP
+PASS File editor: stock curl retrieves the mounted Unix-socket response
+PASS File editor: embedded Bashio requires TCP for app options
+PASS File editor: embedded Bashio reads app options via authenticated TCP
+
+Cleanup verified for labeled containers, networks and volumes.
