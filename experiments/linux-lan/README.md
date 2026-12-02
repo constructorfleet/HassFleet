@@ -32,7 +32,34 @@ This directory contains synthetic endpoints for the isolated two-guest Phase 0 l
      "src host $FIXTURE_IP and (udp port 5353 or udp port 1900)"
    ```
 
-   For IPv6, use assigned guest-local IPv6 addresses. Record `ip -6 addr show dev "$CORE_LAN_IF"` and run `ping -6 -I "$CORE_LAN_IF" -c 3 "$FIXTURE_IPV6"` from the Core guest. Label link-local and routable results separately. The scripts' mDNS and SSDP advertisements are IPv4. IPv6 multicast and Matter/Thread have separate acceptance rows. Nearby production Matter fabrics and radios stay outside the lab.
+   For IPv6, use assigned guest-local IPv6 addresses. Record `ip -6 addr show dev "$CORE_LAN_IF"` and run `ping -6 -I "$CORE_LAN_IF" -c 3 "$FIXTURE_IPV6"` from the Core guest. Label link-local and routable results separately. The command above uses IPv4. The scoped IPv6 multicast test below has its own evidence. Matter/Thread has a separate acceptance row. Nearby production Matter fabrics and radios stay outside the lab.
+
+## IPv6-only link-local multicast
+
+Use the same guest and capture boundaries. Supply the worker's existing unscoped link-local address and its verified interface name. Keep the IPv6 run ID distinct from IPv4 runs and keep the listener limited to a bounded test window.
+
+```sh
+python3 advertise.py --listen "$WORKER_LINK_LOCAL" --interface "$WORKER_LAN_IF" \
+  --port 18084 --run-id "$RUN_V6" --duration 150
+```
+
+From the Core guest, reuse the disposable admin credential through the existing environment-variable flow and run:
+
+```sh
+python3 discover.py --core "$CORE_IP" --core-port "$CORE_PORT" \
+  --fixture-ipv6 "$WORKER_LINK_LOCAL" --descriptor-port 18084 --run-id "$RUN_V6"
+```
+
+Capture mDNS destination `ff02::fb` port 5353 and SSDP destination `ff02::c` port 1900 on the Core guest's actual LAN interface. Keep the capture filtered to the fixture's link-local source.
+
+```sh
+sudo timeout 35 tcpdump -ni "$CORE_LAN_IF" -l -vv \
+  "ip6 and src host $WORKER_LINK_LOCAL and (udp port 5353 or udp port 1900)"
+```
+
+The probe checks only the named fixture and link-local source. It distinguishes decoded SSDP metadata (`ssdp_notice`) from a named device event (`ssdp`), which indicates Core obtained and parsed the descriptor. A full result requires both matched diagnostic subscriptions. The authenticated WebSocket may still connect to Core over IPv4. Its two events describe local IPv6 discovery, and the packet capture confirms multicast transport.
+
+Current Core's Zeroconf diagnostics publish these records before the integration discovery path selects a non-link-local primary address. A diagnostic event with only a link-local address therefore leaves device integration and commissioning unproven. The scope here is one LAN link. Routed IPv6, multi-link delivery and Matter/Thread require independent evidence. [mDNS RFC 6762](https://datatracker.ietf.org/doc/html/rfc6762), [UPnP IPv6 scope](https://upnp.org/specs/arch/UPnP-arch-DeviceArchitecture-v2.0-20140901.pdf#page=113), [Core Zeroconf flow](https://github.com/home-assistant/core/blob/92da9f154079459b9e547126f9bd9fce726de16a/homeassistant/components/zeroconf/discovery.py#L136-L165).
 
 ## Effect witness during a management partition
 

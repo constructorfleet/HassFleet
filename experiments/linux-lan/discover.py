@@ -5,8 +5,17 @@ import json
 import os
 import sys
 import time
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
-from lan import MDNS_SERVICE, SSDP_TARGET, guest_address, run_id
+from lan import (
+    MDNS_SERVICE,
+    SSDP_TARGET,
+    guest_address,
+    link_local_address,
+    run_id,
+    uri_host,
+)
 
 SUBSCRIPTIONS = {1: "zeroconf/subscribe_discovery", 2: "ssdp/subscribe_discovery"}
 
@@ -18,13 +27,44 @@ class DiscoveryEvidence:
         name = f"hassfleet-{run}"
         self.mdns_name = f"{name}.{MDNS_SERVICE}"
         self.ssdp_name = name
-        self.guest = guest
-        self.ssdp_location = f"http://{guest}:{descriptor_port}/{run}.xml"
+        self.guest = ip_address(guest)
+        self.descriptor_port = descriptor_port
+        self.descriptor_path = f"/{run}.xml"
+        self.ssdp_location = (
+            f"http://{uri_host(guest)}:{descriptor_port}{self.descriptor_path}"
+        )
         self.results = {}
 
     @property
     def complete(self):
-        return len(self.results) == len(SUBSCRIPTIONS)
+        return "mdns" in self.results and "ssdp" in self.results
+
+    def matches_address(self, address):
+        if not isinstance(address, str):
+            return False
+        try:
+            return ip_address(address.partition("%")[0]) == self.guest
+        except ValueError:
+            return False
+
+    def matches_location(self, location):
+        if self.guest.version == 4:
+            return location == self.ssdp_location
+        if not isinstance(location, str):
+            return False
+        try:
+            url = urlsplit(location)
+            return (
+                url.scheme == "http"
+                and url.username is None
+                and url.path == self.descriptor_path
+                and url.port == self.descriptor_port
+                and not url.query
+                and not url.fragment
+                and self.matches_address(url.hostname)
+            )
+        except ValueError:
+            return False
 
     def observe(self, message):
         if message.get("type") != "event":
@@ -35,7 +75,10 @@ class DiscoveryEvidence:
                 subscription == 1
                 and entry.get("name") == self.mdns_name
                 and entry.get("type") == MDNS_SERVICE
-                and self.guest in entry.get("ip_addresses", [])
+                and any(
+                    self.matches_address(address)
+                    for address in entry.get("ip_addresses", [])
+                )
             ):
                 self.results["mdns"] = {
                     "name": self.mdns_name,
@@ -44,15 +87,15 @@ class DiscoveryEvidence:
                 }
             if (
                 subscription == 2
-                and entry.get("name") == self.ssdp_name
-                and entry.get("ssdp_location") == self.ssdp_location
+                and self.matches_location(entry.get("ssdp_location"))
                 and entry.get("ssdp_st") == SSDP_TARGET
             ):
-                self.results["ssdp"] = {
-                    "name": self.ssdp_name,
-                    "location": self.ssdp_location,
-                    "st": SSDP_TARGET,
-                }
+                details = {"location": entry["ssdp_location"], "st": SSDP_TARGET}
+                if entry.get("name") == self.ssdp_name:
+                    self.results.pop("ssdp_notice", None)
+                    self.results["ssdp"] = {"name": self.ssdp_name, **details}
+                elif self.guest.version == 6 and "ssdp" not in self.results:
+                    self.results["ssdp_notice"] = details
 
 
 def discover(core, token, timeout, evidence):
@@ -93,7 +136,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", required=True, type=guest_address)
     parser.add_argument("--core-port", type=int, default=8123)
-    parser.add_argument("--fixture", required=True, type=guest_address)
+    fixtures = parser.add_mutually_exclusive_group(required=True)
+    fixtures.add_argument("--fixture", type=guest_address)
+    fixtures.add_argument("--fixture-ipv6", type=link_local_address)
     parser.add_argument("--descriptor-port", type=int, default=18080)
     parser.add_argument("--run-id", required=True, type=run_id)
     parser.add_argument("--timeout", type=int, default=75)
@@ -106,14 +151,18 @@ def main():
     if not token:
         parser.error("HASSFLEET_LAB_HA_TOKEN must contain the disposable Core token")
 
-    evidence = DiscoveryEvidence(args.run_id, args.fixture, args.descriptor_port)
+    evidence = DiscoveryEvidence(
+        args.run_id, args.fixture or args.fixture_ipv6, args.descriptor_port
+    )
     url = f"ws://{args.core}:{args.core_port}/api/websocket"
+    status = 0
     try:
         discover(url, token, args.timeout, evidence)
     except (OSError, ValueError) as error:
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
+        status = 1
     print(json.dumps({"run": args.run_id, "core": args.core, **evidence.results}))
-    return int(not evidence.complete)
+    return status
 
 
 if __name__ == "__main__":

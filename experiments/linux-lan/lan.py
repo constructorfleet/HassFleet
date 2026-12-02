@@ -1,7 +1,7 @@
 """Shared identifiers and disposable guest network restrictions."""
 
 import re
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Network, IPv6Address
 
 GUEST_NETWORK = IPv4Network("10.0.14.0/24")
 MDNS_SERVICE = "_esphomelib._tcp.local."
@@ -17,6 +17,19 @@ def guest_address(value):
     ):
         raise ValueError(f"address must be a host on {GUEST_NETWORK}")
     return str(address)
+
+
+def link_local_address(value):
+    """Use an unscoped link-local literal with a separately selected interface."""
+    address = IPv6Address(value)
+    if not address.is_link_local or address.scope_id is not None:
+        raise ValueError("IPv6 fixture address must be an unscoped link-local host")
+    return str(address)
+
+
+def uri_host(address):
+    """Bracket IPv6 literals in HTTP authorities."""
+    return f"[{address}]" if ":" in address else address
 
 
 def run_id(value):
