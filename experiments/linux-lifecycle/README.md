@@ -36,6 +36,25 @@ The lab owner must assign both guest SSH destinations, verified hostnames, IPv4 
 
 Record the two guest identities, Core host-network inspection, browser phase results, manager checks and worker overlay result. Keep credential commands and raw logs out of the evidence. This adapter exercises one app on the reachable manager with the worker as a data-plane peer. It does not implement placement migration, fencing, CephFS, app ingress, or general Supervisor semantics.
 
+## Browser inside the Linux manager
+
+Use this path when displaying Chromium locally on the isolated manager avoids forwarding frontend assets over a slow relay. The guest follows mainstream Chromium's sandbox and runs under UID 65534 with a disposable home. It connects to Core directly at `127.0.0.1:18123` and passes through the stock owner UI. The operator gates live in a separate directory that the browser can read. Only the lab operator acknowledges the gates.
+
+1. Install the Debian `nodejs`, `chromium`, and `chromium-sandbox` packages on the assigned disposable manager. Run `dpkg-query -W nodejs chromium chromium-sandbox` to record the exact installed versions.
+2. Create `/var/tmp/hassfleet-browser-$RUN_ID` and download the [Playwright Core 1.62.0 package](https://registry.npmjs.org/playwright-core/-/playwright-core-1.62.0.tgz) there. Verify the package before extracting it. The SHA-512 digest in base64 is `nsNRyq0r2zsG8AcRHWknc9QRA5XCueC7gWMrs+Gx2tlZn9hcl8zudfh00lhJPY1DE7NmZ6bDsT9g2yey8mXljA==`. Use `openssl dgst -sha512 -binary playwright.tgz | openssl base64 -A` and extract to the run directory so it contains `package/index.mjs`.
+3. Create `gates` as root-owned mode 0755 and `profile` as mode 0700 owned by UID and GID 65534 under the run directory. Make the staged source and verified package readable to that account. Start with fresh Core config. Keep port 18123 reachable only from the explicitly assigned worker via the lab's scoped rule and from local loopback. Pipe `guest.sh owner-password manager ...` directly into the unprivileged driver.
+
+   ```bash
+   sudo bash guest.sh owner-password manager "$RUN_ID" "$MANAGER_NAME" "$MANAGER_IP" "$WORKER_NAME" "$WORKER_IP" |
+       sudo -u nobody env HOME="$BROWSER_RUN/profile" TMPDIR="$BROWSER_RUN/profile" \
+       /usr/bin/node browser_guest.mjs "$RUN_ID"
+   ```
+
+4. Each successful browser mutation names its phase. Independently run the manager's `guest.sh check ... PHASE` for `install`, `configure`, `start`, `stop`, and `remove`. After each check succeeds, the lab operator creates the matching empty file in `gates/`. Hold `start` during concurrent LAN or worker overlay checks. The driver verifies that the actual browser submitted an accepted Core WebSocket operation for each mutation. The Configuration tab's TLS-certificate switch must change from false to true.
+5. Confirm the final `BROWSER PASS catalog-reset` and successful browser exit. Tear down the run and remove its exact firewall rule after the listeners stop, along with staged sources, gated profile and extracted Playwright package.
+
+Run the protocol and assertion compatibility tests with `node --test experiments/linux-lifecycle/test_browser_guest.mjs`.
+
 ## Stock Core API fallback
 
 When an SSH relay cannot load the stock browser UI, run `assert_core.py` on the signed-off manager in the pinned Core image using host networking, a read-only root filesystem, and no capabilities. Mount the script as readable test source at `/probe.py` and the existing private owner password as a read-only file at `/owner-password`.
