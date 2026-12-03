@@ -33,8 +33,8 @@ if [[ "$identity" != 'Docker Desktop|inactive|'?* ]]; then
     exit 1
 fi
 
+here=$(cd "$(dirname "$0")" && pwd)
 if [[ "${2:-}" != --bootstrap-only ]]; then
-    here=$(cd "$(dirname "$0")" && pwd)
     project=$(cd "$here/../.." && pwd)
     package="$project/hassfleet"
     if [[ ! -d "$package" ]]; then package="$project/src/hassfleet"; fi
@@ -72,31 +72,8 @@ state_volume="$prefix-state"
 nested_endpoint=unix:///manager/docker.sock
 dind=docker.io/library/docker:29.0.4-dind@sha256:c9699f4fc7365e8daad3eb48ce3b62dc118b2a5267f7be7bcd3c4e4b2f1cfb4c
 
-remove_owned() {
-    local kind=$1 name=$2 actual field
-    if [[ "$kind" == container ]]; then
-        field=.Config.Labels
-    else
-        if [[ "$emqx_browser" == 1 ]]; then
-            remove_owned container "$browser_relay" || failed=1
-            remove_owned network "$browser_net" || failed=1
-        fi
-        field=.Labels
-    fi
-    if ! actual=$(outer inspect --type "$kind" --format "{{index $field \"$label_key\"}}" \
-        "$name" 2>/dev/null); then
-        return
-    fi
-    if [[ "$actual" != "$prefix" ]]; then
-        printf 'Cleanup left %s %s because its owner label differs\n' "$kind" "$name" >&2
-        return 1
-    fi
-    if [[ "$kind" == container ]]; then
-        outer rm --force --volumes "$name" >/dev/null
-    else
-        outer "$kind" rm "$name" >/dev/null
-    fi
-}
+# shellcheck source=experiments/phase-one/owned-resources.sh
+source "$here/owned-resources.sh"
 
 finish() {
     local status=$? failed=0
@@ -107,32 +84,8 @@ finish() {
         fi
         python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$browser_dir" || failed=1
     fi
-    if [[ "$(engine_identity 2>/dev/null || true)" != "$identity" ]]; then
-        printf 'Cleanup skipped because the Docker Desktop engine identity changed\n' >&2
-        failed=1
-    else
-        if [[ "$mode" == --browser || "$mode" == --emqx-ingress ]]; then
-            remove_owned container "$core" || failed=1
-        fi
-        remove_owned container "$controller" || failed=1
-        remove_owned container "$setup" || failed=1
-        if [[ "$mode" == --browser || "$mode" == --emqx-ingress ]]; then
-            if [[ "$mode" == --browser ]]; then
-                remove_owned container "$anchor" || failed=1
-            fi
-            remove_owned volume "$core_volume" || failed=1
-            remove_owned network "$core_net" || failed=1
-        fi
-        if [[ "$mode" == --emqx-ingress ]]; then
-            remove_owned volume "$core_socket_volume" || failed=1
-        fi
-        remove_owned container "$manager" || failed=1
-        remove_owned volume "$state_volume" || failed=1
-        remove_owned volume "$socket_volume" || failed=1
-        remove_owned network "$outer_net" || failed=1
-    fi
-    if (( status == 0 && failed != 0 )); then status=1; fi
-    exit "$status"
+    exec bash "$here/cleanup-owned.sh" "$status" "$failed" "$local_endpoint" \
+        "$identity" "$prefix" "$mode" "$emqx_browser"
 }
 
 nested() {
