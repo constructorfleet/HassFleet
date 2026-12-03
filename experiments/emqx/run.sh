@@ -264,11 +264,14 @@ cookie_hash=$("${desktop[@]}" exec "$manager" sha256sum /lab/data/emqx/node.cook
 assert_app
 nested "$manager" service scale --detach "$app=0" >/dev/null
 source_stopped() {
-    [[ -z "$(task_id "$manager")" && "$(nested "$manager" info --format '{{.Swarm.NodeID}}')" == "$manager_id" &&
+    local active_tasks
+    active_tasks=$(task_id "$manager") || return 1
+    [[ -z "$active_tasks" && "$(nested "$manager" info --format '{{.Swarm.NodeID}}')" == "$manager_id" &&
         "$(nested "$manager" node inspect "$manager_id" --format '{{.Status.State}}')" == ready ]]
 }
 wait_for source_stopped
-[[ -z "$(task_id "$worker")" ]]
+candidate_tasks=$(task_id "$worker")
+[[ -z "$candidate_tasks" ]]
 printf '%s\n' 'PASS source node stayed reachable and old broker task exited before handoff'
 
 wait "$worker_pull"
