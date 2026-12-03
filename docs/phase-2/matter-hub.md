@@ -23,7 +23,11 @@ The stock app starts with Bashio, asks Supervisor for the ingress port and uses 
 
 ## Production admission
 
-**NO-GO for Matter Hub 2.1.0.** The pinned images ship `ws` 8.21.0 as an active backend dependency on the dashboard WebSocket. The vendor fixed the availability issue in 8.23.0. Review and rescan any replacement by platform digest. Native authenticated ingress, routed VLAN discovery and cross-node state ownership are still separate qualification gates. [Vendor advisory](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr)
+**NO-GO for Matter Hub 2.1.0.** The pinned images ship `ws` 8.21.0 as an active backend dependency on the dashboard WebSocket. The vendor fixed the availability issue in 8.23.0. Review and rescan any replacement by platform digest. Native authenticated ingress, routed VLAN discovery and cross-node state ownership are still separate qualification gates. [Vendor advisory](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr) · [Digest and scan evidence](../../experiments/matter-hub/security-scan.md)
+
+## Lab network
+
+Both existing Proxmox lab SSH endpoints timed out during preflight. The fallback is a disposable IPv6 bridge inside Docker Desktop's Linux VM. On this link, an Engine 29.0.4 nested Swarm task using the host network received an IPv6 link-local multicast datagram at `ff02::fb` from a separate Linux namespace. This establishes multicast transport for the fixture. Matter DNS-SD and commissioning use the stock app in the subsequent acceptance run.
 
 ## Acceptance
 
