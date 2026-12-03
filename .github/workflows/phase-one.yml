@@ -24,8 +24,9 @@ jobs:
           uv sync --locked --python 3.12
           uv run --locked python -m unittest discover -s tests
           python3 -m unittest discover -s experiments/phase-one
-          ruff format --check hassfleet tests experiments/phase-one
-          ruff check hassfleet tests experiments/phase-one
+          python3 -m unittest discover -s experiments/emqx
+          ruff format --check hassfleet tests experiments/phase-one experiments/emqx
+          ruff check hassfleet tests experiments/phase-one experiments/emqx
           git show --format= --check HEAD
       - name: Audit locked runtime dependencies
         run: |

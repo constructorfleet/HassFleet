@@ -60,7 +60,12 @@ class ConfigTest(unittest.TestCase):
     def test_emqx_lab_requires_explicit_boolean_opt_in(self):
         self.assertFalse(self.load().emqx_lab)
         self.settings["emqx_lab"] = True
+        with self.assertRaisesRegex(ValueError, "emqx_token_file"):
+            self.load()
+        self.settings["emqx_token_file"] = "token"
         self.assertTrue(self.load().emqx_lab)
+        with self.assertRaisesRegex(ValueError, "different tokens"):
+            self.load().emqx_token()
         self.settings["emqx_lab"] = "true"
         with self.assertRaisesRegex(TypeError, "boolean"):
             self.load()

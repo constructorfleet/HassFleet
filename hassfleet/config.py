@@ -47,25 +47,38 @@ class Config:
     swarm: dict
     core_version: str
     emqx_lab: bool = False
+    emqx_token_file: Path | None = None
 
     def token(self):
-        with os.fdopen(
-            os.open(self.core_token_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        ) as handle:
-            info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
-                raise ValueError("Core token file must be a regular owner-only file")
-            value = handle.read(4097).strip()
-        if (
-            len(value) < 32
-            or len(value) > 1024
-            or not value.isascii()
-            or any(char.isspace() or not char.isprintable() for char in value)
-        ):
-            raise ValueError(
-                "Core token file must contain one ASCII token of 32 to 1024 characters"
-            )
-        return value
+        return _read_token(self.core_token_file)
+
+    def emqx_token(self):
+        if self.emqx_token_file is None:
+            return None
+        token = _read_token(self.emqx_token_file)
+        if token == self.token():
+            raise ValueError("EMQX and Core require different tokens")
+        return token
+
+
+def _read_token(path):
+    with os.fdopen(
+        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    ) as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            raise ValueError("Token file must be a regular owner-only file")
+        value = handle.read(4097).strip()
+    if (
+        len(value) < 32
+        or len(value) > 1024
+        or not value.isascii()
+        or any(char.isspace() or not char.isprintable() for char in value)
+    ):
+        raise ValueError(
+            "Token file must contain one ASCII token of 32 to 1024 characters"
+        )
+    return value
 
 
 def load_config(path: Path) -> Config:
@@ -85,7 +98,7 @@ def load_config(path: Path) -> Config:
             "admissions",
             "swarm",
         ),
-        ("core_version", "emqx_lab"),
+        ("core_version", "emqx_lab", "emqx_token_file"),
     )
     listen = _object(data["listen"], ("host", "port"))
     ip = ipaddress.IPv4Address(_text(listen["host"]))
@@ -103,6 +116,9 @@ def load_config(path: Path) -> Config:
     if type(emqx_lab) is not bool:
         raise TypeError("emqx_lab must be a boolean")
     parent = path.absolute().parent
+    token_path = data.get("emqx_token_file")
+    if emqx_lab and token_path is None:
+        raise ValueError("The EMQX lab requires a distinct emqx_token_file")
     repositories = []
     for raw in data["repositories"]:
         repo = _object(raw, ("id", "url", "revision", "root"), ("name",))
@@ -125,4 +141,5 @@ def load_config(path: Path) -> Config:
         swarm=swarm,
         core_version=_text(data.get("core_version", "2026.11.3")),
         emqx_lab=emqx_lab,
+        emqx_token_file=parent / _text(token_path) if token_path is not None else None,
     )

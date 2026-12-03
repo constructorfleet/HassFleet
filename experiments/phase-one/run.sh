@@ -2,8 +2,8 @@
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 || "$1" != desktop-linux ||
-      ( $# == 2 && "$2" != --bootstrap-only && "$2" != --browser ) ]]; then
-    printf 'Usage: bash run.sh desktop-linux [--bootstrap-only|--browser]\n' >&2
+      ( $# == 2 && "$2" != --bootstrap-only && "$2" != --browser && "$2" != --emqx ) ]]; then
+    printf 'Usage: bash run.sh desktop-linux [--bootstrap-only|--browser|--emqx]\n' >&2
     exit 2
 fi
 
@@ -150,7 +150,13 @@ overlay=$(nested network create --driver overlay --internal --attachable \
     --label "$label" "$prefix-apps")
 [[ "$(nested network inspect --format '{{.Scope}}|{{.Driver}}|{{.Internal}}' "$overlay")" \
     == 'swarm|overlay|true' ]]
-images=$(python3 "$here/checks.py" images)
+if [[ "$mode" == --emqx ]]; then
+    # shellcheck source=experiments/phase-one/emqx-lab.sh
+    source "$here/emqx-lab.sh"
+    images=$emqx_image
+else
+    images=$(python3 "$here/checks.py" images)
+fi
 while IFS= read -r image; do
     nested pull "$image" >/dev/null
 done <<< "$images"
@@ -292,6 +298,10 @@ assert b"Hostname:" in response.read(16384)
 ' "$name"
 }
 
+if [[ "$mode" == --emqx ]]; then
+    run_emqx
+    exit 0
+fi
 stage configure /lab "$architecture" "$cluster_id" "$node_id" "$overlay" "$prefix"
 if [[ "$mode" == --browser ]]; then start_browser_network; fi
 launch_controller

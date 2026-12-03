@@ -99,7 +99,7 @@ def verify_service(service, network_id, version, replicas):
         raise ValueError("App service received mounts or elevated privileges")
 
 
-def request(root, method, path, credentials, contains, logs, version):
+def request(root, method, path, credentials, contains, logs, version, body=None):
     config = json.loads((root / "config.json").read_text())
     if config["listen"] != {"host": "127.0.0.1", "port": PORT}:
         raise ValueError("Unexpected smoke API endpoint")
@@ -111,7 +111,9 @@ def request(root, method, path, credentials, contains, logs, version):
         headers["Authorization"] = "Bearer " + "0" * 64
     connection = HTTPConnection("127.0.0.1", PORT, timeout=4)
     try:
-        connection.request(method, path, b"{}" if method == "POST" else None, headers)
+        connection.request(
+            method, path, (body or "{}") if method == "POST" else None, headers
+        )
         response = connection.getresponse()
         status = response.status
         body = response.read(1024 * 1024).decode(errors="replace")
@@ -160,7 +162,8 @@ def main():
     )
     api.add_argument("--contains", action="append", default=[])
     api.add_argument("--logs", action="store_true")
-    api.add_argument("--version", choices=IMAGES)
+    api.add_argument("--version")
+    api.add_argument("--json", dest="body")
     args = parser.parse_args()
     if args.command == "configure":
         configure(
@@ -187,6 +190,7 @@ def main():
             args.contains,
             args.logs,
             args.version,
+            args.body,
         )
 
 

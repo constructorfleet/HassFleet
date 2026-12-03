@@ -10,6 +10,7 @@ from aiohttp import web
 from .catalog import Catalog, Repository, fetch_repository
 from .config import load_config
 from .controller import Controller
+from .emqx import EMQX_SLUG
 from .supervisor import create_app
 from .swarm import SwarmRuntime
 
@@ -40,13 +41,19 @@ def main():
                 fetch_repository(repo)
             return
         catalog = Catalog(repositories)
-        runtime = SwarmRuntime(**config.swarm)
+        emqx_token = config.emqx_token()
+        runtime = SwarmRuntime(
+            **config.swarm,
+            emqx_slug=EMQX_SLUG if emqx_token else None,
+            emqx_token=emqx_token,
+        )
         with Controller(
             catalog,
             runtime,
             config.state,
             arch=config.arch,
             admissions=config.admissions,
+            emqx_lab=config.emqx_lab,
         ) as controller:
             app = create_app(
                 controller,

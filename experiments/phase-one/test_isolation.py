@@ -93,6 +93,13 @@ class IsolationBoundaryTests(TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual([call[:2] for call in calls], [["context", "inspect"]])
 
+    def test_emqx_mode_rejects_an_active_outer_swarm_before_creating_anything(self):
+        result, calls = self.run_smoke("swarm", option="--emqx")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(
+            [call[:2] for call in calls], [["context", "inspect"], ["info", "--format"]]
+        )
+
     def test_rejects_an_active_outer_swarm_without_mutation(self):
         result, calls = self.run_smoke("swarm")
         self.assertNotEqual(result.returncode, 0)
