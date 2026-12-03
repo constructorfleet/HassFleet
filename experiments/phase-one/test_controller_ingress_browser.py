@@ -8,7 +8,7 @@ class BrowserCoordinatesTest(TestCase):
         self.route = "/api/hassio_ingress/" + "a" * 43 + "/"
         self.credentials = {
             "path": self.route,
-            "session": "b" * 43,
+            "core_password": "b" * 32,
             "password": "Hf1!" + "c" * 32,
         }
 
@@ -16,6 +16,8 @@ class BrowserCoordinatesTest(TestCase):
         origin = "http://127.0.0.1:49321"
         values = checked_values(origin, self.credentials)
         self.assertEqual(values["__INGRESS_PATH__"], self.route)
+        self.assertEqual(values["__CORE_PASSWORD__"], self.credentials["core_password"])
+        self.assertNotIn("__INGRESS_SESSION__", values)
         self.assertEqual(
             render("'__ORIGIN__' + '__INGRESS_PATH__'", values),
             f"'{origin}' + '{self.route}'",
@@ -29,7 +31,7 @@ class BrowserCoordinatesTest(TestCase):
                 checked_values(host, self.credentials)
         for key, value in {
             "path": "//outside.invalid/",
-            "session": "bogus",
+            "core_password": "bogus",
             "password": "x';",
         }.items():
             with self.subTest(key=key), self.assertRaises(ValueError):

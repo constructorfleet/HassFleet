@@ -120,7 +120,7 @@ run_ingress_browser() {
         browser_result=1
         return 0
     fi
-    printf 'BROWSER PASS stock EMQX dashboard login and Overview via Core\n'
+    printf 'BROWSER PASS native Open Web UI, EMQX Overview and sidebar add, launch and removal\n'
 }
 
 verify_controller_ingress() {

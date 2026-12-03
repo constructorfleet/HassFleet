@@ -26,6 +26,35 @@ from ingress_assert import check_status, cookies, dashboard, login, open_session
 APP = "a0d7b954_emqx"
 
 
+async def onboard_browser_owner(client, password):
+    async with client.post(
+        CORE + "/api/onboarding/users",
+        json={
+            "name": "Ingress lab owner",
+            "username": "ingress-lab",
+            "password": password,
+            "client_id": CLIENT_ID,
+            "language": "en",
+        },
+    ) as response:
+        code = (await get_json(response, "user onboarding"))["auth_code"]
+    owner = await exchange(client, code)
+    headers = {"Authorization": "Bearer " + owner}
+    for step in ("core_config", "analytics", "integration"):
+        body = (
+            {"client_id": CLIENT_ID, "redirect_uri": CORE + "/"}
+            if step == "integration"
+            else {}
+        )
+        async with client.post(
+            CORE + "/api/onboarding/" + step,
+            json=body,
+            headers=headers,
+        ) as response:
+            await get_json(response, "onboarding step " + step)
+    return owner
+
+
 async def dashboard_overview(client, url, session):
     await check_status(client, url + "api/v5/nodes", 401, session)
     default = "public"
@@ -142,7 +171,12 @@ async def revoke(client, owner, url):
 async def main():
     async with ClientSession(timeout=ClientTimeout(total=20)) as client:
         await wait_for_onboarding(client)
-        owner = await owner_access_token(client)
+        browser_password = None
+        if os.environ["LAB_BROWSER"] == "1":
+            browser_password = secrets.token_urlsafe(24)
+            owner = await onboard_browser_owner(client, browser_password)
+        else:
+            owner = await owner_access_token(client)
         reader = await add_standard_user(client, owner)
         async with authenticated(client, owner) as ws:
             received = await command(ws, 1, "supervisor/ingress/info", slug=APP)
@@ -179,7 +213,7 @@ async def main():
         password = await dashboard_overview(client, url, session)
         await revoke(client, owner, url)
         await check_status(client, url, 200, session)
-        if os.environ["LAB_BROWSER"] == "1":
+        if browser_password is not None:
             result = Path("/run/lab-ingress-browser.json")
             with os.fdopen(
                 os.open(result, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
@@ -187,7 +221,7 @@ async def main():
                 json.dump(
                     {
                         "path": urlsplit(url).path,
-                        "session": session,
+                        "core_password": browser_password,
                         "password": password,
                     },
                     stream,

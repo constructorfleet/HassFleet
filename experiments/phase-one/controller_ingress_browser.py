@@ -12,7 +12,7 @@ def checked_values(origin, credentials):
         raise ValueError("Expected the verified loopback Core listener")
     fields = (
         ("path", "__INGRESS_PATH__", r"/api/hassio_ingress/[A-Za-z0-9_-]{43}/"),
-        ("session", "__INGRESS_SESSION__", r"[A-Za-z0-9_-]{43}"),
+        ("core_password", "__CORE_PASSWORD__", r"[A-Za-z0-9_-]{32}"),
         ("password", "__DASHBOARD_PASSWORD__", r"Hf1![A-Za-z0-9_-]{32}"),
     )
     result = {"__ORIGIN__": origin}
@@ -39,7 +39,7 @@ if __name__ == "__main__":
     elif action == "redact":
         for field in (
             "__INGRESS_PATH__",
-            "__INGRESS_SESSION__",
+            "__CORE_PASSWORD__",
             "__DASHBOARD_PASSWORD__",
         ):
             source = source.replace(
