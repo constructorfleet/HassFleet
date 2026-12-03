@@ -7,6 +7,7 @@ import os
 import secrets
 import sys
 from http.client import HTTPConnection
+from ipaddress import IPv4Address
 from pathlib import Path
 
 APP = "local_whoami"
@@ -99,9 +100,25 @@ def verify_service(service, network_id, version, replicas):
         raise ValueError("App service received mounts or elevated privileges")
 
 
-def request(root, method, path, credentials, contains, logs, version, body=None):
+def request(
+    root,
+    method,
+    path,
+    credentials,
+    contains,
+    logs,
+    version,
+    body=None,
+    *,
+    host="127.0.0.1",
+):
     config = json.loads((root / "config.json").read_text())
-    if config["listen"] != {"host": "127.0.0.1", "port": PORT}:
+    address = IPv4Address(host)
+    if (
+        not address.is_private
+        or address.is_unspecified
+        or config["listen"] != {"host": host, "port": PORT}
+    ):
         raise ValueError("Unexpected smoke API endpoint")
     headers = {"Content-Type": "application/json"}
     if credentials == "owner":
@@ -109,7 +126,7 @@ def request(root, method, path, credentials, contains, logs, version, body=None)
         headers["Authorization"] = "Bearer " + token
     elif credentials == "wrong":
         headers["Authorization"] = "Bearer " + "0" * 64
-    connection = HTTPConnection("127.0.0.1", PORT, timeout=4)
+    connection = HTTPConnection(host, PORT, timeout=4)
     try:
         connection.request(
             method, path, (body or "{}") if method == "POST" else None, headers
@@ -164,6 +181,7 @@ def main():
     api.add_argument("--logs", action="store_true")
     api.add_argument("--version")
     api.add_argument("--json", dest="body")
+    api.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
     if args.command == "configure":
         configure(
@@ -191,6 +209,7 @@ def main():
             args.logs,
             args.version,
             args.body,
+            host=args.host,
         )
 
 

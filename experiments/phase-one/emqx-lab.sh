@@ -58,7 +58,6 @@ run_emqx() {
     emqx_token=$(openssl rand -hex 32)
     local api_volume="$prefix-options" probe_volume="$prefix-probe"
     nested volume create --label "$label" "$api_volume" >/dev/null
-    nested volume create --label "$label" "$probe_volume" >/dev/null
     emqx_stage_file "$api_volume" app_api.py < "$here/../emqx/app_api.py"
     emqx_stage_file "$api_volume" emqx-token <<< "$emqx_token"
     python3 "$here/../emqx/emqx_profile.py" <<'OPTIONS' | emqx_stage_file "$api_volume" options.json
@@ -68,9 +67,12 @@ run_emqx() {
     {"name":"EMQX_DASHBOARD__PASSWORD_LOGIN","value":"both"}
 ]}
 OPTIONS
-    emqx_stage_file "$probe_volume" probe.py < "$here/../emqx/probe.py"
-    python3 -c 'import json, secrets; print(json.dumps({name: secrets.token_hex(24) for name in ("dashboard", "mqtt")}))' |
-        emqx_stage_file "$probe_volume" credentials.json
+    if [[ "$mode" == --emqx ]]; then
+        nested volume create --label "$label" "$probe_volume" >/dev/null
+        emqx_stage_file "$probe_volume" probe.py < "$here/../emqx/probe.py"
+        python3 -c 'import json, secrets; print(json.dumps({name: secrets.token_hex(24) for name in ("dashboard", "mqtt")}))' |
+            emqx_stage_file "$probe_volume" credentials.json
+    fi
     nested run --detach --name "$prefix-options" --label "$label" --network "$overlay" \
         --network-alias supervisor --cap-drop ALL --read-only --security-opt no-new-privileges \
         --env LAB_OPTIONS_FILE=/run/options.json \
@@ -84,6 +86,9 @@ OPTIONS
             "$python_image" python -B /probe/emqx_fixture.py /lab "$architecture" \
             "$cluster_id" "$node_id" "$overlay" "$prefix" "$emqx_image"
     emqx_volumes
+    if [[ "$mode" == --emqx-ingress ]]; then
+        stage_controller_ingress
+    fi
     launch_controller
     wait_for api GET /store --contains a0d7b954_emqx
     api POST "$path/install" --credentials wrong
@@ -100,6 +105,25 @@ OPTIONS
             tail -30 | sed "s/$emqx_token/[redacted]/g" >&2 || true
         return 1
     fi
+    if [[ "$mode" == --emqx-ingress ]]; then
+        verify_controller_ingress "$name"
+    else
+        verify_emqx_options "$path" "$probe_volume" "$name"
+    fi
+    api POST "$path/stop"
+    wait_for test_stopped_emqx
+    wait_for api POST "$path/uninstall"
+    wait_for empty_swarm
+    [[ "$(engine_identity)" == "$identity" ]]
+    if [[ "$mode" == --emqx-ingress ]]; then
+        printf 'PASS pinned EMQX Swarm app stopped and removed after native dashboard checks\n'
+    else
+        printf 'PASS HassFleet installed, configured, restarted, recovered, stopped and removed the pinned EMQX app\n'
+    fi
+}
+
+verify_emqx_options() {
+    local path=$1 probe_volume=$2 name=$3 original options
     emqx_mqtt "$probe_volume" setup "$name"
     original=$(running_container)
     options='{"options":{"env_vars":[{"name":"EMQX_LOG__CONSOLE__LEVEL","value":"warning"}]}}'
@@ -119,12 +143,6 @@ OPTIONS
     wait_for api GET "$path/info" --contains warning --version 0.10.1
     [[ "$(running_container)" == "$original" ]]
     [[ "$(nested service inspect --format '{{.Spec.Name}}' "$service")" == "$name" ]]
-    api POST "$path/stop"
-    wait_for test_stopped_emqx
-    wait_for api POST "$path/uninstall"
-    wait_for empty_swarm
-    [[ "$(engine_identity)" == "$identity" ]]
-    printf 'PASS HassFleet installed, configured, restarted, recovered, stopped and removed the pinned EMQX app\n'
 }
 
 test_stopped_emqx() {

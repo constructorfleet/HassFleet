@@ -2,8 +2,9 @@
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 || "$1" != desktop-linux ||
-      ( $# == 2 && "$2" != --bootstrap-only && "$2" != --browser && "$2" != --emqx ) ]]; then
-    printf 'Usage: bash run.sh desktop-linux [--bootstrap-only|--browser|--emqx]\n' >&2
+      ( $# == 2 && "$2" != --bootstrap-only && "$2" != --browser &&
+        "$2" != --emqx && "$2" != --emqx-ingress ) ]]; then
+    printf 'Usage: bash run.sh desktop-linux [--bootstrap-only|--browser|--emqx|--emqx-ingress]\n' >&2
     exit 2
 fi
 
@@ -49,6 +50,8 @@ anchor="$prefix-anchor"
 core="$prefix-core"
 core_net="$prefix-core-net"
 core_volume="$prefix-core"
+core_socket_volume="$prefix-core-socket"
+controller_ip=
 browser_dir=
 browser_started=
 outer_net="$prefix-outer"
@@ -92,13 +95,20 @@ finish() {
         printf 'Cleanup skipped because the Docker Desktop engine identity changed\n' >&2
         failed=1
     else
+        if [[ "$mode" == --browser || "$mode" == --emqx-ingress ]]; then
+            remove_owned container "$core" || failed=1
+        fi
         remove_owned container "$controller" || failed=1
         remove_owned container "$setup" || failed=1
-        if [[ "$mode" == --browser ]]; then
-            remove_owned container "$core" || failed=1
-            remove_owned container "$anchor" || failed=1
+        if [[ "$mode" == --browser || "$mode" == --emqx-ingress ]]; then
+            if [[ "$mode" == --browser ]]; then
+                remove_owned container "$anchor" || failed=1
+            fi
             remove_owned volume "$core_volume" || failed=1
             remove_owned network "$core_net" || failed=1
+        fi
+        if [[ "$mode" == --emqx-ingress ]]; then
+            remove_owned volume "$core_socket_volume" || failed=1
         fi
         remove_owned container "$manager" || failed=1
         remove_owned volume "$state_volume" || failed=1
@@ -150,7 +160,7 @@ overlay=$(nested network create --driver overlay --internal --attachable \
     --label "$label" "$prefix-apps")
 [[ "$(nested network inspect --format '{{.Scope}}|{{.Driver}}|{{.Internal}}' "$overlay")" \
     == 'swarm|overlay|true' ]]
-if [[ "$mode" == --emqx ]]; then
+if [[ "$mode" == --emqx || "$mode" == --emqx-ingress ]]; then
     # shellcheck source=experiments/phase-one/emqx-lab.sh
     source "$here/emqx-lab.sh"
     images=$emqx_image
@@ -176,9 +186,14 @@ stage() {
 }
 
 launch_controller() {
-    local network=none
-    if [[ "$mode" == --browser ]]; then network="container:$anchor"; fi
-    outer run --detach --label "$label" --name "$controller" --network "$network" \
+    local network_args=(--network none)
+    if [[ "$mode" == --browser ]]; then
+        network_args=(--network "container:$anchor")
+    elif [[ "$mode" == --emqx-ingress ]]; then
+        network_args=(--network "$core_net" --ip "$controller_ip" --network-alias supervisor
+            --mount "type=volume,source=$core_socket_volume,target=/run/core,readonly")
+    fi
+    outer run --detach --label "$label" --name "$controller" "${network_args[@]}" \
         --cap-drop ALL --read-only --security-opt no-new-privileges \
         --tmpfs /tmp:rw,noexec,nosuid,size=16m \
         --mount "type=bind,source=$package,target=/app/hassfleet,readonly" \
@@ -187,10 +202,14 @@ launch_controller() {
         --mount "type=volume,source=$socket_volume,target=/manager,readonly" \
         --env PYTHONPATH=/app:/lab/deps "$python_image" \
         python -B -m hassfleet --config /lab/config.json >/dev/null
+    if [[ "$mode" == --emqx-ingress ]]; then
+        outer network connect "$outer_net" "$controller"
+    fi
 }
 
 api() {
-    outer exec "$controller" python -B /probe/checks.py request /lab "$@"
+    outer exec "$controller" python -B /probe/checks.py request /lab \
+        --host "${controller_ip:-127.0.0.1}" "$@"
 }
 
 wait_for() {
@@ -298,7 +317,11 @@ assert b"Hostname:" in response.read(16384)
 ' "$name"
 }
 
-if [[ "$mode" == --emqx ]]; then
+if [[ "$mode" == --emqx-ingress ]]; then
+    # shellcheck source=experiments/phase-one/controller-ingress.sh
+    source "$here/controller-ingress.sh"
+fi
+if [[ "$mode" == --emqx || "$mode" == --emqx-ingress ]]; then
     run_emqx
     exit 0
 fi
