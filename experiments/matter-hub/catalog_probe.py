@@ -48,9 +48,22 @@ def main():
             arch="amd64",
             admissions={APP: {VERSION: IMAGE}},
         ) as controller:
+            admitted = next(app for app in controller.catalog() if app.slug == APP)
+            expected_reasons = (
+                *release.unsupported,
+                "App runtime options are outside the admitted Phase 1 profile",
+            )
+            if admitted.unsupported != expected_reasons:
+                raise RuntimeError(
+                    f"Unexpected capability denial: {admitted.unsupported}"
+                )
             try:
                 controller.install(APP)
-            except ValueError:
+            except ValueError as error:
+                if str(error) != ". ".join(expected_reasons):
+                    raise RuntimeError(
+                        "Install failed for an unexpected reason"
+                    ) from error
                 if controller.installed():
                     raise RuntimeError(
                         "Rejected Matter Hub app created installed state"
