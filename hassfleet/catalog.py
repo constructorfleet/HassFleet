@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -45,6 +46,7 @@ class Release:
     schema: Any
     url: str = ""
     unsupported: tuple[str, ...] = ()
+    manifest_sha256: str = ""
 
 
 _MANIFEST_NAMES = frozenset({"config.yaml", "config.yml", "config.json"})
@@ -195,7 +197,7 @@ def _validate_data(value: Any, depth: int = 0) -> None:
         raise CatalogError("manifest values must be JSON compatible")
 
 
-def _read_manifest(directory_fd: int, name: str) -> dict:
+def _read_manifest(directory_fd: int, name: str) -> tuple[dict, str]:
     try:
         fd = os.open(
             name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd
@@ -239,7 +241,7 @@ def _read_manifest(directory_fd: int, name: str) -> dict:
     if not isinstance(manifest, dict):
         raise CatalogError("manifest must be a mapping")
     _validate_data(manifest)
-    return manifest
+    return manifest, sha256(raw).hexdigest()
 
 
 def _parse_url(value: str):
@@ -351,7 +353,9 @@ def _unsupported_capabilities(manifest: dict, requires_device: bool) -> tuple[st
     return tuple(sorted(set(unsupported)))
 
 
-def _make_release(repository: Repository, manifest: dict) -> Release:
+def _make_release(
+    repository: Repository, manifest: dict, manifest_sha256: str
+) -> Release:
     for field in ("name", "slug", "description"):
         if not isinstance(manifest.get(field), str) or not manifest[field].strip():
             raise CatalogError(f"{field} must be a nonempty string")
@@ -408,6 +412,7 @@ def _make_release(repository: Repository, manifest: dict) -> Release:
         schema=schema,
         url=url,
         unsupported=_unsupported_capabilities(manifest, requires_device),
+        manifest_sha256=manifest_sha256,
     )
 
 
@@ -442,7 +447,8 @@ def _read_repository(repository: Repository) -> dict[str, Release]:
                 )
             (name,) = names
             try:
-                release = _make_release(repository, _read_manifest(fd, name))
+                manifest, fingerprint = _read_manifest(fd, name)
+                release = _make_release(repository, manifest, fingerprint)
             except CatalogError as exc:
                 raise CatalogError(
                     f"{repository.id} {str(path / name)!r}: {exc}"
