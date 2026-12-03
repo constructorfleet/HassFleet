@@ -51,11 +51,11 @@ _PUBLIC_GET = {
     "favicon.ico",
     "version",
     "api/v5/status",
-    "api/v5/features",
     "api/v5/sso",
     "api/v5/sso/running",
 }
 _PROTECTED_GET = {
+    "api/v5/features",
     "api/v5/alarms",
     "api/v5/authentication",
     "api/v5/authorization/settings",

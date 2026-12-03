@@ -278,6 +278,20 @@ class IngressTests(IsolatedAsyncioTestCase):
         async with proxy.result() as response:
             self.assertEqual(response.status, 200)
 
+    async def test_dashboard_features_requires_and_forwards_emqx_bearer(self):
+        token = await self.session()
+        path = self.path(self.ingress, "api/v5/features")
+        async with self.client.get(path, cookies={"ingress_session": token}) as reply:
+            self.assertEqual(reply.status, 401)
+        self.assertEqual(self.calls, [])
+        async with self.client.get(
+            path,
+            cookies={"ingress_session": token},
+            headers={"Authorization": "Bearer dashboard.jwt"},
+        ) as reply:
+            self.assertEqual(reply.status, 200)
+        self.assertEqual(self.calls[0][2]["Authorization"], "Bearer dashboard.jwt")
+
     async def test_builtin_mqtt_auth_and_readonly_clients_use_dashboard_bearer(self):
         token = await self.session()
         headers = {"Authorization": "Bearer dashboard"}
