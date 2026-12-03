@@ -19,6 +19,7 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 | HF-24 | 2 | EMQX dashboard ingress | Verify stock Core owner sessions, the pinned EMQX dashboard login and Overview, and access revocation against a real HassFleet-managed EMQX task on isolated Swarm. |
 | HF-25 | 2 | EMQX MQTT over WebSockets | Verify the stock listener through a fixed MQTT relay, authenticated QoS 1 traffic and retained-message recovery after a stopped handoff. |
 | HF-26 | 2 | EMQX image admission | Verify the released app bytes and publisher provenance, scan both platforms and record an explicit deploy decision. |
+| HF-27 | 2 | Matter Hub LAN pilot | Import the pinned third-party catalog and verify IPv6 discovery, commissioning, synthetic entity control and fabric persistence through a task replacement in the disposable Linux lab. |
 | HF-31 | 3 | Storage and ownership | Verify CephFS and a pluggable backend, UID/GID, backup consistency, fenced single-writer recovery, updates and rollback with failure injection. |
 | HF-32 | 3 | Network and recovery | Verify host and overlay profiles, health checks, stopped-task reconciliation, node loss and recovery. |
 | HF-41 | 4 | Hardware and migration | Add optional endpoint registry for native serial TCP, test external OTBR and ESPHome Bluetooth proxy, and build and rehearse Supervised backup migration and reversal. |
