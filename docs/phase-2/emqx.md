@@ -25,6 +25,20 @@ Production admission is open. On December 2, 2026, a remote Trivy `0.77.0` image
 | MQTT and clean handoff | Authenticated retained MQTT passed on a two-node ARM64 Swarm and through a synthetic LAN relay that exposed MQTT only. The replacement retained the node identity, dashboard password, MQTT user and message after the source stopped. [MQTT evidence](../../experiments/emqx/evidence-mqtt.md). |
 | Native ingress | Stock Core authorized the owner to retrieve the real dashboard and a JavaScript asset through a separate lab relay on internal bridges. Missing, invalid, expired and wrong-role sessions were denied. EMQX also required its own dashboard login. [Ingress evidence](../../experiments/emqx/ingress-evidence.md). |
 
-The integrated controller run qualifies the fixed-placement lab app. Its Bashio startup API and the native ingress gateway are separate lab components. Wiring dashboard ingress into the controller, qualifying EMQX WebSockets, and testing amd64 execution, physical LAN clients, TLS, production storage, partition fencing and backups remain open. The controlled handoff used shared scratch storage with independent proof that the source task stopped.
+HF-24 adds EMQX dashboard ingress to the HassFleet controller on disposable Swarm. Stock Core exercises the dashboard through a trusted relay bound to the lab manager’s private IP. The lab verified the stock SCRAM login and Overview API calls along with role revocation and direct network denial. The EMQX dashboard retains its own authentication. The scoped Bashio startup API remains a separate lab component. [Integrated dashboard evidence](../../experiments/phase-one/evidence-controller-ingress.md).
+
+EMQX WebSockets, full dashboard browser rendering, amd64 execution, physical LAN clients, TLS, production storage, partition fencing and backups remain open. The clean handoff used shared scratch storage with independent proof that the source task stopped.
 
 [Reproduction commands](../../experiments/emqx/README.md).
+
+## Dashboard ingress configuration
+
+Set `emqx_ingress` alongside the explicit `emqx_lab` profile to enable the controller's EMQX dashboard routes. Use these settings.
+
+| Field | Value |
+| --- | --- |
+| `backend_url` | Exact HTTP origin of the trusted dashboard relay, using a private or loopback IPv4 address and explicit port. |
+| `core_peer` | Exact private or loopback IPv4 address of Core on the controller network. |
+| `core_socket` | Absolute controller path to Core's Supervisor Unix socket. Set `SUPERVISOR_CORE_API_SOCKET` in Core to its own path to the same socket. |
+
+The controller checks its pinned EMQX service state before serving a dashboard request. Core authenticates the session command with its bearer. On the data route, HassFleet checks the Core peer, the ingress cookie and the user's current Core role. EMQX separately verifies its dashboard login. The relay reaches the broker's internal dashboard port through a dedicated route, while MQTT clients use their own network path. The proxy allows dashboard login and Overview, selected broker and topic reads, and bounded local password authentication management. The lab ties the configured static origin to its trusted relay. Service identity verification for a production relay remains open. Keep the Core socket restricted to the controller and keep the relay off the host's published ports. [Pinned Core ingress contract](https://github.com/home-assistant/core/blob/92da9f154079459b9e547126f9bd9fce726de16a/homeassistant/components/hassio/ingress.py#L57-L82).
