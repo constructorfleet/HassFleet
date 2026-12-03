@@ -50,7 +50,9 @@ else:
 
 
 class IsolationBoundaryTests(TestCase):
-    def run_smoke(self, mode, context="desktop-linux", option="--bootstrap-only"):
+    def run_smoke(
+        self, mode, context="desktop-linux", option="--bootstrap-only", browser="0"
+    ):
         with TemporaryDirectory() as tmp:
             work = Path(tmp)
             fake = work / "docker"
@@ -68,6 +70,7 @@ class IsolationBoundaryTests(TestCase):
                     "DOCKER_TEST_TRACE": str(trace),
                     "DOCKER_TEST_STATE": str(work),
                     "DOCKER_TEST_MODE": mode,
+                    "HASSFLEET_LAB_BROWSER": browser,
                 },
                 timeout=12,
             )
@@ -113,6 +116,16 @@ class IsolationBoundaryTests(TestCase):
         result, calls = self.run_smoke("swarm")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual([call[0] for call in calls], ["context", "info"])
+
+    def test_optional_emqx_browser_rejects_other_modes_before_using_docker(self):
+        result, calls = self.run_smoke("swarm", option="--emqx", browser="1")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, [])
+
+    def test_optional_emqx_browser_rejects_a_remote_engine(self):
+        result, calls = self.run_smoke("remote", option="--emqx-ingress", browser="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual([call[:2] for call in calls], [["context", "inspect"]])
 
     def test_failed_setup_only_removes_a_resource_with_its_run_label(self):
         result, calls = self.run_smoke("cleanup")

@@ -1,10 +1,14 @@
-"""Relay only the nested Swarm task's dashboard TCP port in the test lab."""
+"""Relay only the approved Core or EMQX port in the test lab."""
 
 import asyncio
 import re
 import sys
+from ipaddress import IPv4Address, IPv4Network
 
-PORT = 18083
+PRIVATE = tuple(
+    IPv4Network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
 
 
 async def pump(reader, writer):
@@ -13,10 +17,10 @@ async def pump(reader, writer):
         await writer.drain()
 
 
-async def relay(client_reader, client_writer, host):
+async def relay(client_reader, client_writer, host, backend_port):
     try:
         upstream_reader, upstream_writer = await asyncio.wait_for(
-            asyncio.open_connection(host, PORT), timeout=5
+            asyncio.open_connection(host, backend_port), timeout=5
         )
         try:
             async with asyncio.timeout(45):
@@ -38,14 +42,20 @@ async def relay(client_reader, client_writer, host):
         client_writer.close()
 
 
-async def main(host):
-    if not re.fullmatch(r"hf-[a-z0-9-]{1,60}", host):
-        raise ValueError("Expected the generated HassFleet task name")
+async def main(profile, host):
+    if profile == "dashboard" and re.fullmatch(r"hf-[a-z0-9-]{1,60}", host):
+        local_port = backend_port = 18083
+    elif profile == "core" and any(IPv4Address(host) in subnet for subnet in PRIVATE):
+        local_port, backend_port = 8080, 80
+    else:
+        raise ValueError("Expected the generated lab Core or task address")
     async with await asyncio.start_server(
-        lambda reader, writer: relay(reader, writer, host), "0.0.0.0", PORT
+        lambda reader, writer: relay(reader, writer, host, backend_port),
+        "0.0.0.0",
+        local_port,
     ) as server:
         await server.serve_forever()
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1]))
+    asyncio.run(main(*sys.argv[1:]))

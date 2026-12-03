@@ -7,6 +7,11 @@ if [[ $# -lt 1 || $# -gt 2 || "$1" != desktop-linux ||
     printf 'Usage: bash run.sh desktop-linux [--bootstrap-only|--browser|--emqx|--emqx-ingress]\n' >&2
     exit 2
 fi
+emqx_browser=${HASSFLEET_LAB_BROWSER:-0}
+if [[ "$emqx_browser" != 0 && ( "$emqx_browser" != 1 || "${2:-}" != --emqx-ingress ) ]]; then
+    printf 'HASSFLEET_LAB_BROWSER=1 requires --emqx-ingress\n' >&2
+    exit 2
+fi
 
 unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 context_endpoint=$(docker --context desktop-linux context inspect desktop-linux \
@@ -37,6 +42,10 @@ if [[ "${2:-}" != --bootstrap-only ]]; then
         printf 'Run the smoke from a checkout with the integrated HassFleet CLI\n' >&2
         exit 2
     fi
+    if [[ "$emqx_browser" == 1 ]]; then
+        command -v npx >/dev/null
+        [[ -f "$project/experiments/emqx/assert-dashboard-browser.js" ]]
+    fi
 fi
 
 mode=${2:-}
@@ -51,6 +60,8 @@ core="$prefix-core"
 core_net="$prefix-core-net"
 core_volume="$prefix-core"
 core_socket_volume="$prefix-core-socket"
+browser_relay="$prefix-browser-relay"
+browser_net="$prefix-browser-net"
 controller_ip=
 browser_dir=
 browser_started=
@@ -65,6 +76,10 @@ remove_owned() {
     if [[ "$kind" == container ]]; then
         field=.Config.Labels
     else
+        if [[ "$emqx_browser" == 1 ]]; then
+            remove_owned container "$browser_relay" || failed=1
+            remove_owned network "$browser_net" || failed=1
+        fi
         field=.Labels
     fi
     if ! actual=$(outer inspect --type "$kind" --format "{{index $field \"$label_key\"}}" \

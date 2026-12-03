@@ -84,7 +84,40 @@ start_ingress_core() {
     [[ -z "$(outer port "$core")" ]]
     [[ "$(outer network inspect --format '{{len .Containers}}' "$core_net")" == 2 ]]
     outer exec --env "LAB_DIRECT_DASHBOARD=$dashboard_address/api/v5/status" \
+        --env "LAB_BROWSER=$emqx_browser" \
         "$core" python -Bu /lab/controller_ingress_assert.py
+}
+
+run_ingress_browser() {
+    outer network create --label "$label" "$browser_net" >/dev/null
+    outer run --detach --label "$label" --name "$browser_relay" --network "$browser_net" \
+        --publish 127.0.0.1::8080 --cap-drop ALL --read-only --user 65534:65534 \
+        --security-opt no-new-privileges \
+        --mount "type=bind,source=$here/controller_ingress_relay.py,target=/probe/relay.py,readonly" \
+        "$python_image" python -B /probe/relay.py core "$core_ip" >/dev/null
+    outer network connect "$core_net" "$browser_relay"
+    local listener script
+    listener=$(outer port "$browser_relay")
+    [[ "$listener" =~ ^8080/tcp\ -\>\ 127[.]0[.]0[.]1:[0-9]+$ ]]
+    origin="http://${listener#* -> }"
+    wait_for core_ready
+
+    browser_dir=$(mktemp -d)
+    browser=(npx --yes --package @playwright/cli@0.1.25 playwright-cli "-s=$prefix")
+    script="$project/experiments/emqx/assert-dashboard-browser.js"
+    outer exec "$core" cat /run/lab-ingress-browser.json |
+        (umask 077; python3 "$here/controller_ingress_browser.py" stage "$script" "$origin" > "$browser_dir/dashboard.js")
+    # The outer runner reads this during cleanup.
+    # shellcheck disable=SC2034
+    browser_started=yes
+    if ! (cd "$browser_dir" && "${browser[@]}" open "$origin" > playwright.txt 2>&1 &&
+          "${browser[@]}" run-code --filename dashboard.js > playwright.txt 2>&1) ||
+       ! grep -Fq '"phase":"dashboard","passed":true' "$browser_dir/playwright.txt"; then
+        outer exec "$core" cat /run/lab-ingress-browser.json |
+            python3 "$here/controller_ingress_browser.py" redact "$browser_dir/playwright.txt" "$origin" >&2
+        return 1
+    fi
+    printf 'BROWSER PASS stock EMQX dashboard login and Overview via Core\n'
 }
 
 verify_controller_ingress() {
@@ -96,7 +129,7 @@ verify_controller_ingress() {
     nested run --detach --name "$relay" --label "$label" --network "$relay_net" \
         --publish "$manager_ip:19083:18083" --cap-drop ALL --read-only --security-opt no-new-privileges \
         --mount "type=volume,source=$relay_volume,target=/lab,readonly" \
-        "$python_image" python -B /lab/relay.py "$name" >/dev/null
+        "$python_image" python -B /lab/relay.py dashboard "$name" >/dev/null
     nested network connect "$overlay" "$relay"
     [[ "$(nested port "$relay" 18083/tcp)" == "$manager_ip:19083" ]]
     [[ -z "$(outer port "$manager")" && -z "$(outer port "$controller")" ]]
@@ -104,4 +137,5 @@ verify_controller_ingress() {
     check_ingress_core_peer
     check_dashboard_peer_isolation
     start_ingress_core
+    if [[ "$emqx_browser" == 1 ]]; then run_ingress_browser; fi
 }

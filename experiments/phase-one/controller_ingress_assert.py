@@ -2,8 +2,10 @@
 
 import asyncio
 import hmac
+import json
 import os
 import secrets
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout
@@ -78,6 +80,7 @@ async def dashboard_overview(client, url, session):
     print(
         "PASS stock EMQX password rotation, authenticated SCRAM and Overview reads via Core ingress"
     )
+    return password
 
 
 async def delegated_admin(client, owner):
@@ -171,9 +174,22 @@ async def main():
             )
             assert valid.get("success") is True
         await dashboard(client, url, session)
-        await dashboard_overview(client, url, session)
+        password = await dashboard_overview(client, url, session)
         await revoke(client, owner, url)
         await check_status(client, url, 200, session)
+        if os.environ["LAB_BROWSER"] == "1":
+            result = Path("/run/lab-ingress-browser.json")
+            with os.fdopen(
+                os.open(result, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
+            ) as stream:
+                json.dump(
+                    {
+                        "path": urlsplit(url).path,
+                        "session": session,
+                        "password": password,
+                    },
+                    stream,
+                )
 
 
 if __name__ == "__main__":
