@@ -43,4 +43,4 @@ Phase 1 has acceptance evidence for the constrained lab profile. Subsequent phas
 
 HF-23 has passed the fixed-placement EMQX controller lab, a separately monitored clean two-node MQTT handoff, and stock Core dashboard ingress through a lab relay. Production network, storage and image admission remain open. [EMQX profile and evidence](docs/phase-2/emqx.md).
 
-HF-24 passes the isolated Swarm ingress profile for stock Core. The run exercised SCRAM login, protected Overview reads and deletion of a delegated administrator, with the dashboard reachable only through the trusted relay. [Controller ingress evidence](experiments/phase-one/evidence-controller-ingress.md).
+HF-24 passes the isolated Swarm ingress profile for stock Core. The run exercised SCRAM login, protected Overview reads, Chromium rendering and deletion of a delegated administrator, with the dashboard reachable only through the trusted relay. [Controller ingress evidence](experiments/phase-one/evidence-controller-ingress.md).

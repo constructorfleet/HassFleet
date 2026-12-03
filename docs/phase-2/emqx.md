@@ -25,9 +25,9 @@ Production admission is open. On December 2, 2026, a remote Trivy `0.77.0` image
 | MQTT and clean handoff | Authenticated retained MQTT passed on a two-node ARM64 Swarm and through a synthetic LAN relay that exposed MQTT only. The replacement retained the node identity, dashboard password, MQTT user and message after the source stopped. [MQTT evidence](../../experiments/emqx/evidence-mqtt.md). |
 | Native ingress | Stock Core authorized the owner to retrieve the real dashboard and a JavaScript asset through a separate lab relay on internal bridges. Missing, invalid, expired and wrong-role sessions were denied. EMQX also required its own dashboard login. [Ingress evidence](../../experiments/emqx/ingress-evidence.md). |
 
-HF-24 adds EMQX dashboard ingress to the HassFleet controller on disposable Swarm. Stock Core exercises the dashboard through a trusted relay bound to the lab manager’s private IP. The lab verified the stock SCRAM login and Overview API calls along with role revocation and direct network denial. The EMQX dashboard retains its own authentication. The scoped Bashio startup API remains a separate lab component. [Integrated dashboard evidence](../../experiments/phase-one/evidence-controller-ingress.md).
+HF-24 adds EMQX dashboard ingress to the HassFleet controller on disposable Swarm. Stock Core exercises the dashboard through a trusted relay bound to the lab manager’s private IP. The lab verified the stock SCRAM login, Overview API calls and Chromium rendering. It also verified role revocation and direct network denial. The EMQX dashboard retains its own authentication. The scoped Bashio startup API remains a separate lab component. [Integrated dashboard evidence](../../experiments/phase-one/evidence-controller-ingress.md).
 
-EMQX WebSockets, full dashboard browser rendering, amd64 execution, physical LAN clients, TLS, production storage, partition fencing and backups remain open. The clean handoff used shared scratch storage with independent proof that the source task stopped.
+EMQX WebSockets, native sidebar navigation, amd64 execution, physical LAN clients, TLS, production storage, partition fencing and backups remain open. The clean handoff used shared scratch storage with independent proof that the source task stopped.
 
 [Reproduction commands](../../experiments/emqx/README.md).
 

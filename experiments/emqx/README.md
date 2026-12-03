@@ -15,4 +15,12 @@ bash experiments/emqx/ingress.sh desktop-linux
 
 The integrated ingress probe runs stock Core against the HassFleet controller and the real EMQX Swarm task. It verifies the dashboard assets, stock SCRAM login, Overview reads and active-user revocation, with a separate control bridge and a private dashboard relay. [Controller ingress evidence](../phase-one/evidence-controller-ingress.md).
 
+With the Playwright CLI `0.1.25` Chromium runtime installed, verify the rendered dashboard as well.
+
+```sh
+HASSFLEET_LAB_BROWSER=1 bash experiments/phase-one/run.sh desktop-linux --emqx-ingress
+```
+
+The optional lane gives Chromium a session issued by the disposable stock Core. It opens the proxied dashboard, signs in with the rotated lab password and verifies the Overview stats grid and a successful `monitor_current` request. The sole host listener is a temporary relay to Core on an ephemeral loopback port.
+
 The controller lab requires `emqx_lab: true`, the pinned manifest and image admission, and a distinct owner-only `emqx_token_file`. On the pinned manager, the harness provisions local `hf-<namespace>-emqx-data` and `hf-<namespace>-emqx-config` volumes with workload ownership labels. It starts a separate Bashio startup API at `supervisor:8080` on the internal overlay. The startup API accepts only the app credential and three read routes for startup. The test uses fresh synthetic configuration, paths and credentials. The nested Swarm and its volumes are discarded after each run.
