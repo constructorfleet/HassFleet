@@ -51,3 +51,5 @@ HF-24 passes the isolated Swarm ingress profile for stock Core. Chromium used th
 HF-25 passes for MQTT over WebSockets through the isolated broker relay. Authentication, retained QoS 1 traffic, TCP interoperability and clean task handoff passed. [WebSocket evidence](experiments/emqx/websocket-evidence.md).
 
 HF-26 is closed as a production **NO-GO** for EMQX Community app 0.10.1. The exact published images contain withdrawn trust roots, and image and environment admission gates remain open for a replacement. [Production admission decision](docs/evidence/emqx-admission.md).
+
+HF-27 passed the isolated Matter Hub LAN pilot. HassFleet parsed all three channels from the pinned RiDDiX repository. The lab commissioned the stock Hub over IPv6 and confirmed Core state before and after a clean same-node replacement using the original fabric. The 2.1.0 image and its broader runtime contract remain blocked for production. [Pilot report and reproduction](docs/phase-2/matter-hub.md).

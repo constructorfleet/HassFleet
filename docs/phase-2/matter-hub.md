@@ -1,5 +1,7 @@
 # Matter Hub LAN pilot
 
+**Lab pass for the pinned app on one Swarm node.** Stock Core confirmed Matter On/Off commands before and after a clean task replacement with the existing fabric. Production installation remains blocked for this release.
+
 HF-27 uses RiDDiX Home Assistant Matter Hub `2.1.0`. The stock app is the workload for this pilot, with a fresh Core instance, one synthetic entity and a disposable Matter controller. The system under test uses IPv6 and mDNS on one scoped test link. Its scope is discovery, commissioning, entity control and fabric persistence across a Swarm task replacement.
 
 | Artifact | Pin |
@@ -27,15 +29,35 @@ The stock app starts with Bashio, asks Supervisor for the ingress port and uses 
 
 ## Lab network
 
-Both existing Proxmox lab SSH endpoints timed out during preflight. The fallback is a disposable IPv6 bridge inside Docker Desktop's Linux VM. On this link, an Engine 29.0.4 nested Swarm task using the host network received an IPv6 link-local multicast datagram at `ff02::fb` from a separate Linux namespace. This establishes multicast transport for the fixture. Matter DNS-SD and commissioning use the stock app in the subsequent acceptance run.
+Both existing Proxmox lab SSH endpoints timed out during preflight. The fallback is a disposable IPv6 bridge inside Docker Desktop's Linux VM. On this link, an Engine 29.0.4 nested Swarm task using the host network received an IPv6 link-local multicast datagram at `ff02::fb` from a separate Linux namespace. This establishes multicast transport for the fixture. The acceptance run used the stock app’s Matter DNS-SD and a second Linux namespace as its commissioner.
+
+## Reproduce the lab
+
+From the repository root, run this on a local ARM64 Docker Desktop Engine with Swarm inactive. Choose a fresh eight-character hexadecimal run ID. The runner creates two nested Engines, loads the pinned images, disconnects temporary registry access, and checks the isolated LAN before starting Core or the app.
+
+```sh
+bash experiments/matter-hub/run.sh desktop-linux 8f227a46 --commission
+```
+
+When the first terminal prints `READY`, run the app identity check and the Matter.js commissioner from a second terminal with the same run ID.
+
+```sh
+bash experiments/matter-hub/run_check_scope.sh desktop-linux 8f227a46
+bash experiments/matter-hub/network-run.sh desktop-linux 8f227a46
+```
+
+The Hub ran its original `/init` and entrypoint with all Linux capabilities dropped, no new privileges, no Docker socket and no published ports. The workload used a dedicated writable `/config` backed by the lab volume. A loopback fixture supplied Bashio's startup options and dynamic port. It accepted the Hub’s bearer for its own startup options, rejected a missing bearer and denied a Supervisor management call. The commissioner namespace could reach Matter over IPv6, while Core and the fixture listened only on loopback. The Hub used its supported direct Core connection with a short-lived token for a fresh nonadmin account. Stock Core denied an admin command from that account. The Hub's authenticated local API configured the bridge and rejected an unauthenticated request. Native HA dashboard ingress and the Supervisor-to-Core app token path still require their own qualification.
 
 ## Acceptance
 
-| Check | Expected evidence |
+| Check | Observed result |
 | --- | --- |
-| Workload and state | Exact stock app image, explicit single node placement and a named writable `/config`. Fresh synthetic Core state, a scoped credentials path and no published dashboard. |
-| Discovery | A second endpoint on the test link sees the real Matter commissioning advertisement and IPv6 address from the running app. |
-| Commissioning and control | A fresh controller commissions the bridge and sends an On/Off command to a synthetic entity, observed independently through Core. |
-| Replacement | The old task stops and a new task starts on the same node with the named volume. The existing controller fabric issues another command, and Core reports the corresponding state. |
+| Workload and state | **Pass.** Stock ARM64 Core and Matter Hub ran on the pinned Swarm node. The Hub had one writable app-specific `/config` and no published ports. |
+| Discovery | **Pass.** The separate commissioner selected the unique IPv6 Matter advertisement on UDP 5540. |
+| Commissioning and control | **Pass.** Matter.js commissioned the bridge on a fresh fabric and established a secure session. Matter On changed the switch from `off` to `on` in Core. |
+| Replacement | **Pass.** The old task exited on the reachable node before Swarm started a different task there against the same `/config`. A fresh commissioner process used saved fabric state, rediscovered the same node and turned the switch `off` in Core without pairing again. |
+| Cleanup | **Pass.** The runner removed the app service, waited for its task to exit and cleaned up only its labeled lab resources. |
 
-Management follows the disposable lab boundary. Production image admission, routed VLAN discovery, physical controller interoperability and cross-node ownership require their own evidence. [Matter Hub connectivity guide](https://github.com/RiDDiX/home-assistant-matter-hub/blob/v2.1.0/docs-site/docs/guides/connectivity-issues.md)
+The clean replay used Core `2026.11.3`, Linux Engine `29.0.4` and Matter.js `0.16.11`. [Deployment and cleanup evidence](../../experiments/matter-hub/run-evidence.md) · [Commissioning and control transcript](../../experiments/matter-hub/network-evidence.md)
+
+Native dashboard ingress, routed VLAN discovery, physical controller interoperability and cross-node storage ownership remain open. The same-node test exercised a confirmed stop before replacement. Production ownership during a partition requires independent fencing. [Matter Hub connectivity guide](https://github.com/RiDDiX/home-assistant-matter-hub/blob/v2.1.0/docs-site/docs/guides/connectivity-issues.md)
