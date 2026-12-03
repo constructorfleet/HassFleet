@@ -21,6 +21,10 @@ uv run --locked python -m experiments.matter-hub.catalog_probe
 
 The stock app starts with Bashio, asks Supervisor for the ingress port and uses `/config/data` for the persistent fabric. It refuses a Docker anonymous mount at `/config`. Its default Core connection reaches `http://supervisor/core` with the scoped app bearer. An optional user token selects a direct Core connection. The app dashboard's ingress trust includes a stock Supervisor source address assumption and needs its own native ingress qualification. [Pinned entrypoint](https://github.com/RiDDiX/home-assistant-matter-hub/blob/1ce8234ac8c17fc526493e065a15d427e92a2bfc/apps/home-assistant-matter-hub/addon.docker-entrypoint.sh)
 
+## Production admission
+
+**NO-GO for Matter Hub 2.1.0.** The pinned images ship `ws` 8.21.0 as an active backend dependency on the dashboard WebSocket. The vendor fixed the availability issue in 8.23.0. Review and rescan any replacement by platform digest. Native authenticated ingress, routed VLAN discovery and cross-node state ownership are still separate qualification gates. [Vendor advisory](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr)
+
 ## Acceptance
 
 | Check | Expected evidence |
