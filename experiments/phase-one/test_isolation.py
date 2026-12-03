@@ -50,7 +50,7 @@ else:
 
 
 class IsolationBoundaryTests(TestCase):
-    def run_smoke(self, mode, context="desktop-linux"):
+    def run_smoke(self, mode, context="desktop-linux", option="--bootstrap-only"):
         with TemporaryDirectory() as tmp:
             work = Path(tmp)
             fake = work / "docker"
@@ -58,7 +58,7 @@ class IsolationBoundaryTests(TestCase):
             fake.chmod(0o700)
             trace = work / "trace"
             result = subprocess.run(
-                ["bash", str(RUNNER), context, "--bootstrap-only"],
+                ["bash", str(RUNNER), context, option],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -87,6 +87,11 @@ class IsolationBoundaryTests(TestCase):
         result, calls = self.run_smoke("remote")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual([call[0:2] for call in calls], [["context", "inspect"]])
+
+    def test_browser_mode_rejects_a_remote_desktop_endpoint(self):
+        result, calls = self.run_smoke("remote", option="--browser")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual([call[:2] for call in calls], [["context", "inspect"]])
 
     def test_rejects_an_active_outer_swarm_without_mutation(self):
         result, calls = self.run_smoke("swarm")

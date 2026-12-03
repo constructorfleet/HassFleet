@@ -18,7 +18,7 @@ The suite creates a synthetic local catalog snapshot and an owner credential in 
 6. Update to the separately admitted second digest with a new task and generation.
 7. Stop to zero with no active container, then remove while the store entry remains discoverable.
 
-The local fixture uses content-derived 40-hex revision markers and a nonresolving repository URL. Repository fetch and stock HA browser coverage are separate checks.
+The local fixture uses content-derived 40-hex revision markers and a nonresolving repository URL. Repository fetch is a separate check.
 
 | Binary fixture | OCI index |
 | --- | --- |
@@ -38,5 +38,18 @@ ruff format --check experiments/phase-one
 ruff check experiments/phase-one
 bash experiments/phase-one/run.sh desktop-linux --bootstrap-only
 ```
+
+## Stock Home Assistant browser
+
+With Node.js, npm and the pinned Playwright CLI Chromium available, run the same acceptance checks through the stock UI.
+
+```sh
+npx --yes --package @playwright/cli@0.1.25 playwright-cli install-browser chromium
+bash experiments/phase-one/run.sh desktop-linux --browser
+```
+
+The runner publishes only the stock Core UI on an ephemeral host-loopback port. Core and the controller share a run-owned network namespace so the controller keeps its private loopback listener. Core gets a fresh configuration volume. The nested Docker socket remains dedicated to the controller and manager. The app stays on the nested, internal overlay. A temporary Playwright session uses a fresh lab owner account.
+
+The browser drives the catalog, install, start, logs, restart, update, stop and uninstall. The Engine independently verifies the pinned digests, task generations, real overlay HTTP and quiescence. The controller is replaced with its state volume intact and a newer catalog snapshot. The runner checks that the task and generation survived, then restarts only lab Core to refresh its native update entity. The existing browser session reloads before installing the update.
 
 See the [live smoke evidence](evidence.md).

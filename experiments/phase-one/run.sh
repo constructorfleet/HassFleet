@@ -2,8 +2,8 @@
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 || "$1" != desktop-linux ||
-      ( $# == 2 && "$2" != --bootstrap-only ) ]]; then
-    printf 'Usage: bash run.sh desktop-linux [--bootstrap-only]\n' >&2
+      ( $# == 2 && "$2" != --bootstrap-only && "$2" != --browser ) ]]; then
+    printf 'Usage: bash run.sh desktop-linux [--bootstrap-only|--browser]\n' >&2
     exit 2
 fi
 
@@ -38,12 +38,19 @@ if [[ "${2:-}" != --bootstrap-only ]]; then
     fi
 fi
 
+mode=${2:-}
 prefix="hfp1-$(openssl rand -hex 6)"
 label_key=org.hassfleet.phase-one
 label="$label_key=$prefix"
 manager="$prefix-manager"
 controller="$prefix-controller"
 setup="$prefix-setup"
+anchor="$prefix-anchor"
+core="$prefix-core"
+core_net="$prefix-core-net"
+core_volume="$prefix-core"
+browser_dir=
+browser_started=
 outer_net="$prefix-outer"
 socket_volume="$prefix-socket"
 state_volume="$prefix-state"
@@ -75,12 +82,24 @@ remove_owned() {
 finish() {
     local status=$? failed=0
     trap - EXIT
+    if [[ -n "$browser_dir" ]]; then
+        if [[ -n "$browser_started" ]]; then
+            (cd "$browser_dir" && "${browser[@]}" close >/dev/null 2>&1) || failed=1
+        fi
+        python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$browser_dir" || failed=1
+    fi
     if [[ "$(engine_identity 2>/dev/null || true)" != "$identity" ]]; then
         printf 'Cleanup skipped because the Docker Desktop engine identity changed\n' >&2
         failed=1
     else
         remove_owned container "$controller" || failed=1
         remove_owned container "$setup" || failed=1
+        if [[ "$mode" == --browser ]]; then
+            remove_owned container "$core" || failed=1
+            remove_owned container "$anchor" || failed=1
+            remove_owned volume "$core_volume" || failed=1
+            remove_owned network "$core_net" || failed=1
+        fi
         remove_owned container "$manager" || failed=1
         remove_owned volume "$state_volume" || failed=1
         remove_owned volume "$socket_volume" || failed=1
@@ -95,6 +114,8 @@ nested() {
 }
 
 trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 outer network create --label "$label" "$outer_net" >/dev/null
 outer volume create --label "$label" "$socket_volume" >/dev/null
 outer run --detach --label "$label" --name "$manager" --privileged \
@@ -149,7 +170,9 @@ stage() {
 }
 
 launch_controller() {
-    outer run --detach --label "$label" --name "$controller" --network none \
+    local network=none
+    if [[ "$mode" == --browser ]]; then network="container:$anchor"; fi
+    outer run --detach --label "$label" --name "$controller" --network "$network" \
         --cap-drop ALL --read-only --security-opt no-new-privileges \
         --tmpfs /tmp:rw,noexec,nosuid,size=16m \
         --mount "type=bind,source=$package,target=/app/hassfleet,readonly" \
@@ -171,6 +194,57 @@ wait_for() {
         sleep 1
     done
     "$@"
+}
+
+start_browser_network() {
+    outer network create --label "$label" "$core_net" >/dev/null
+    outer volume create --label "$label" "$core_volume" >/dev/null
+    outer run --detach --label "$label" --name "$anchor" --network "$core_net" \
+        --publish 127.0.0.1::80 --cap-drop ALL --read-only \
+        --security-opt no-new-privileges "$python_image" sleep infinity >/dev/null
+    local listener
+    listener=$(outer port "$anchor")
+    [[ "$listener" =~ ^80/tcp\ -\>\ 127[.]0[.]0[.]1:[0-9]+$ ]]
+    listener=${listener#* -> }
+    [[ "$(outer network inspect --format '{{.Scope}}|{{.Driver}}|{{len .Containers}}' "$core_net")" == 'local|bridge|1' ]]
+    origin="http://$listener"
+}
+
+core_ready() {
+    curl --noproxy '*' --silent --fail --max-time 2 --output /dev/null "$origin/"
+}
+
+start_browser() {
+    local image=ghcr.io/home-assistant/home-assistant@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847
+    local core_token
+    command -v npx >/dev/null
+    outer image inspect "$image" >/dev/null 2>&1 || outer pull "$image" >/dev/null
+    core_token=$(outer exec "$controller" cat /lab/core-token)
+    SUPERVISOR_TOKEN="$core_token" outer run --detach --label "$label" --name "$core" --network "container:$anchor" \
+        --mount "type=volume,source=$core_volume,target=/config" \
+        --env SUPERVISOR=127.0.0.1:19181 --env SUPERVISOR_TOKEN "$image" >/dev/null
+    wait_for core_ready
+    browser_dir=$(mktemp -d)
+    browser=(npx --yes --package @playwright/cli@0.1.25 playwright-cli "-s=$prefix")
+    owner_password=$(openssl rand -hex 24)
+    browser_started=yes
+    (cd "$browser_dir" && "${browser[@]}" open "$origin" > playwright.txt 2>&1)
+}
+
+browser_phase() {
+    local phase=$1
+    (umask 077; sed -e "s|__ORIGIN__|$origin|g" -e "s/__PHASE__/$phase/g" \
+        -e "s/__PASSWORD__/$owner_password/g" "$here/assert-browser.js" > "$browser_dir/phase.js")
+    if ! (cd "$browser_dir" && "${browser[@]}" run-code --filename phase.js > playwright.txt 2>&1) ||
+        ! grep -Fq "\"phase\":\"$phase\",\"passed\":true" "$browser_dir/playwright.txt"; then
+        sed "s/$owner_password/[lab credential]/g" "$browser_dir/playwright.txt" >&2
+        return 1
+    fi
+    printf 'BROWSER PASS %s\n' "$phase"
+}
+
+app_action() {
+    if [[ "$mode" == --browser ]]; then browser_phase "$1"; else api POST "$2"; fi
 }
 
 app=/addons/local_whoami
@@ -219,6 +293,7 @@ assert b"Hostname:" in response.read(16384)
 }
 
 stage configure /lab "$architecture" "$cluster_id" "$node_id" "$overlay" "$prefix"
+if [[ "$mode" == --browser ]]; then start_browser_network; fi
 launch_controller
 wait_for api GET /store --contains local_whoami
 api POST "$app/install" --credentials none
@@ -226,7 +301,11 @@ api POST "$app/install" --credentials wrong
 empty_swarm
 printf 'PASS native-shaped store with denied unauthenticated and mismatched bearer writes\n'
 
-api POST "$app/install"
+if [[ "$mode" == --browser ]]; then
+    start_browser
+    browser_phase onboard
+fi
+app_action install "$app/install"
 selected=$(nested service ls --quiet)
 [[ "$selected" =~ ^[a-z0-9]{12,25}$ ]]
 service=$(nested service inspect --format '{{.ID}}' "$selected")
@@ -235,16 +314,17 @@ wait_for stopped 1.10.4
 api GET "$app/info" --contains local_whoami --version 1.10.4
 printf 'PASS stopped install, pinned digest and no published ports, mounts, or elevated capabilities\n'
 
-api POST "$app/start"
+app_action start "$app/start"
 wait_for running
 wait_for service_check 1.10.4 1
 wait_for overlay_probe
 wait_for api GET "$app/logs" --logs --contains 'Starting up on port 80'
+if [[ "$mode" == --browser ]]; then browser_phase logs; fi
 first=$(running_container)
 initial_generation=$(generation)
 printf 'PASS start, verified nested task, private-overlay HTTP and native-shaped logs\n'
 
-api POST "$app/restart"
+app_action restart "$app/restart"
 wait_for replaced "$first"
 wait_for service_check 1.10.4 1
 wait_for overlay_probe
@@ -261,7 +341,12 @@ api GET "$app/info" --contains local_whoami --version 1.10.4
 [[ "$(running_container)" == "$restarted" && "$(generation)" == "$restart_generation" ]]
 printf 'PASS cold controller replacement recovered the existing app task and persisted installed version\n'
 
-api POST "$app/update"
+if [[ "$mode" == --browser ]]; then
+    outer restart "$core" >/dev/null
+    wait_for core_ready
+    browser_phase recovered
+fi
+app_action update "$app/update"
 wait_for service_check 1.11.0 1
 [[ "$(generation)" -eq "$((restart_generation + 1))" ]]
 wait_for replaced "$restarted"
@@ -269,10 +354,15 @@ wait_for overlay_probe
 api GET "$app/info" --contains local_whoami --version 1.11.0
 printf 'PASS update moved the running service to the second admitted image digest\n'
 
-api POST "$app/stop"
+app_action stop "$app/stop"
 wait_for stopped 1.11.0
-wait_for api POST "$app/uninstall"
+if [[ "$mode" == --browser ]]; then
+    browser_phase remove
+else
+    wait_for api POST "$app/uninstall"
+fi
 wait_for empty_swarm
+if [[ "$mode" == --browser ]]; then browser_phase catalog-reset; fi
 api GET /store --contains local_whoami
 [[ "$(engine_identity)" == "$identity" ]]
 printf 'PASS stop and remove with the catalog entry retained and the outer engine unchanged\n'
