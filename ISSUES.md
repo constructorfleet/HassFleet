@@ -14,6 +14,7 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 | HF-12 | 1 | Runtime and reconciliation | Implement install, update, remove, configure, start, stop, restart, status and logs through idempotent Swarm actions. Demonstrate retries, controller restarts and interrupted requests. |
 | HF-13 | 1 | UI integration | Wire approved API and UI route. Verify native store behavior and graceful, truthful capability reporting with contract fixtures. |
 | HF-21 | 2 | Workload contract | Handle options.json, folder mappings, bashio, Supervisor API, per-app token policy, DNS and discovery. Pin compatibility profiles and representative fixtures. |
+| HF-23 | 2 | EMQX compatibility profile | Qualify the pinned Community EMQX app manifest, options and environment translation, persistent `/data/emqx` mapping, MQTT listeners from HA and LAN, authenticated dashboard ingress and restart persistence on disposable Swarm. Keep host networking, system Erlang ports and image admission as explicit gates. |
 | HF-22 | 2 | Ingress and backups | Verify HA-authorized HTTP/WebSocket proxy, identity and session boundaries, and the app backup contract. |
 | HF-31 | 3 | Storage and ownership | Verify CephFS and a pluggable backend, UID/GID, backup consistency, fenced single-writer recovery, updates and rollback with failure injection. |
 | HF-32 | 3 | Network and recovery | Verify host and overlay profiles, health checks, stopped-task reconciliation, node loss and recovery. |
