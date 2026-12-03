@@ -25,3 +25,5 @@ HASSFLEET_LAB_BROWSER=1 bash experiments/phase-one/run.sh desktop-linux --emqx-i
 The optional Chromium run passed against `2cf6903`. It used the genuine owner ingress session from Core, signed in through the stock dashboard, rendered the Overview stats grid and observed a successful metrics request through Core. An authenticated feature-discovery request is required before Overview loads. The harness verifies that request with and without the dashboard bearer.
 
 The browser reached only an ephemeral loopback listener relaying to the lab Core instance. Core, HassFleet and EMQX had no published ports. The browser check opens the Core-issued ingress URL directly. It leaves the Home Assistant app-page launch flow and production network integration outside the observed results. [Pinned dashboard Overview view](https://github.com/emqx/emqx-dashboard5/blob/556f1210c1dd4042ded2bd188c1b644f1af4260a/src/views/Dashboard/Overview.vue#L1-L5)
+
+The browser run returned exit 0. A separate run with an intentionally failing browser assertion returned exit 1 after HassFleet stopped and removed EMQX. Both runs left zero containers, networks or volumes with their run label.
