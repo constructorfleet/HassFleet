@@ -225,6 +225,19 @@ _INSTALLED_DETAILS = {
     "watchdog": False,
     "webui": None,
 }
+_EMQX_UI_SCHEMA = [
+    {
+        "name": "env_vars",
+        "type": "schema",
+        "optional": True,
+        "multiple": True,
+        "schema": [
+            {"name": "name", "type": "string", "required": True},
+            {"name": "value", "type": "string", "required": True},
+        ],
+    }
+]
+
 _STATES = {"startup", "started", "stopped", "unknown", "error"}
 
 
@@ -401,6 +414,7 @@ class _Supervisor:
                 **self.installed_entry(release, record),
                 "hostname": record.get("hostname") or "",
                 "options": record["options"],
+                "schema": _EMQX_UI_SCHEMA if record.get("emqx_lab") else [],
             }
         )
 
@@ -434,13 +448,10 @@ class _Supervisor:
 
     async def validate_options(self, request):
         body = await _body(request)
-        record = await self.invoke("info", request.match_info["slug"])
-        valid = not (body or record["options"])
+        valid = await self.invoke("validate_options", request.match_info["slug"], body)
         return _ok(
             {
-                "message": ""
-                if valid
-                else "Runtime options are outside this app profile",
+                "message": "" if valid else "Invalid options for this app profile",
                 "valid": valid,
                 "pwned": None,
             }

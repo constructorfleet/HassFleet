@@ -46,6 +46,7 @@ class Config:
     admissions: dict
     swarm: dict
     core_version: str
+    emqx_lab: bool = False
 
     def token(self):
         with os.fdopen(
@@ -84,7 +85,7 @@ def load_config(path: Path) -> Config:
             "admissions",
             "swarm",
         ),
-        ("core_version",),
+        ("core_version", "emqx_lab"),
     )
     listen = _object(data["listen"], ("host", "port"))
     ip = ipaddress.IPv4Address(_text(listen["host"]))
@@ -98,6 +99,9 @@ def load_config(path: Path) -> Config:
         raise TypeError("Repositories must be an array")
     if not isinstance(data["admissions"], dict):
         raise TypeError("Admissions must be an object")
+    emqx_lab = data.get("emqx_lab", False)
+    if type(emqx_lab) is not bool:
+        raise TypeError("emqx_lab must be a boolean")
     parent = path.absolute().parent
     repositories = []
     for raw in data["repositories"]:
@@ -120,4 +124,5 @@ def load_config(path: Path) -> Config:
         admissions=data["admissions"],
         swarm=swarm,
         core_version=_text(data.get("core_version", "2026.11.3")),
+        emqx_lab=emqx_lab,
     )

@@ -57,6 +57,14 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owner"):
             self.load().token()
 
+    def test_emqx_lab_requires_explicit_boolean_opt_in(self):
+        self.assertFalse(self.load().emqx_lab)
+        self.settings["emqx_lab"] = True
+        self.assertTrue(self.load().emqx_lab)
+        self.settings["emqx_lab"] = "true"
+        with self.assertRaisesRegex(TypeError, "boolean"):
+            self.load()
+
     def test_duplicate_config_keys_rejected(self):
         self.config.write_text('{"state":"a","state":"b"}')
         with self.assertRaisesRegex(ValueError, "Duplicate"):

@@ -11,6 +11,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from threading import RLock
 
+from .emqx import EMQX_SLUG, normalize_options, option_environment, permits_release
+
 _PIN = re.compile(
     r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}"
 )
@@ -26,7 +28,14 @@ class Controller:
     """Apply one durable app intent at a time using the configured runtime."""
 
     def __init__(
-        self, catalog, runtime, state_path: Path, *, arch: str, admissions: dict
+        self,
+        catalog,
+        runtime,
+        state_path: Path,
+        *,
+        arch: str,
+        admissions: dict,
+        emqx_lab=False,
     ):
         if arch not in {"amd64", "aarch64"}:
             raise ValueError("Phase 1 supports amd64 and aarch64")
@@ -47,6 +56,7 @@ class Controller:
         self._catalog = catalog
         self._runtime = runtime
         self._arch = arch
+        self._emqx_lab = emqx_lab
         self._admissions = {slug: dict(pins) for slug, pins in admissions.items()}
         self._lock = RLock()
         self._owner = os.open(
@@ -88,14 +98,18 @@ class Controller:
                 self._owner = None
 
     def _eligibility(self, release):
+        image = self._admissions.get(release.slug, {}).get(release.version)
         reasons = list(release.unsupported)
+        if release.slug == EMQX_SLUG:
+            if self._emqx_lab and permits_release(release, image, self._arch):
+                return image, ()
+            reasons.append("EMQX requires the reviewed lab manifest and image")
         if self._arch not in release.arch:
             reasons.append("Release does not support the selected architecture")
         if release.options or release.schema:
             reasons.append(
                 "App runtime options are outside the admitted Phase 1 profile"
             )
-        image = self._admissions.get(release.slug, {}).get(release.version)
         expected = release.image.replace("{arch}", self._arch)
         if not image or not expected or _image_name(image) != _image_name(expected):
             reasons.append("No approved digest for this release and image")
@@ -116,7 +130,7 @@ class Controller:
             "placement": "single-configured-node",
             "image_admission": "explicit-digest-per-release",
             "repository_source": "operator-configured-snapshots",
-            "app_options": False,
+            "app_options": self._emqx_lab,
             "app_ingress": False,
             "automatic_failover": False,
             "live_logs": False,
@@ -142,6 +156,14 @@ class Controller:
 
     def _admitted(self, record):
         release = record["release"]
+        if release["slug"] == EMQX_SLUG:
+            current = self._catalog.get(EMQX_SLUG)
+            if (
+                not self._emqx_lab
+                or current is None
+                or not permits_release(current, record["image"], self._arch)
+            ):
+                return False
         return (
             self._admissions.get(release["slug"], {}).get(release["version"])
             == record["image"]
@@ -151,6 +173,11 @@ class Controller:
         slug = record["release"]["slug"]
         try:
             target = record["target"]
+            runtime_options = {}
+            if slug == EMQX_SLUG and "runtime_options" in record:
+                runtime_options["environment"] = option_environment(
+                    record["runtime_options"]
+                )
             if target == "removed" or not self._admitted(record):
                 if self._runtime.observe(slug) is not None:
                     self._runtime.apply(
@@ -158,6 +185,7 @@ class Controller:
                         image=record["image"],
                         running=False,
                         generation=record["generation"],
+                        **runtime_options,
                     )
                     if target == "removed":
                         self._runtime.remove(slug)
@@ -171,6 +199,7 @@ class Controller:
                     image=record["image"],
                     running=target == "started",
                     generation=record["generation"],
+                    **runtime_options,
                 )
         except RuntimeError:
             message = "Swarm has not confirmed this app's desired state"
@@ -215,6 +244,8 @@ class Controller:
         )
         return {
             **release,
+            "options": record.get("runtime_options", release["options"]),
+            "emqx_lab": slug == EMQX_SLUG and self._admitted(record),
             "image": record["image"],
             "observed_image": observed_image,
             "state": state,
@@ -260,17 +291,44 @@ class Controller:
                     "target": "stopped",
                     "generation": 1,
                 }
+                if slug == EMQX_SLUG:
+                    record["runtime_options"] = normalize_options(release["options"])
                 self._store(record)
             if record["target"] == "removed":
                 raise ValueError("Uninstall is still pending")
             self._apply(record)
             return self._view(record)
 
+    def _validated_options(self, record, options):
+        if record["release"]["slug"] == EMQX_SLUG and self._admitted(record):
+            if options == {}:
+                options = {"env_vars": []}
+            return normalize_options(options)
+        if not isinstance(options, dict) or options:
+            raise ValueError("This app profile does not deliver runtime options")
+        return {}
+
+    def validate_options(self, slug, options):
+        with self._lock:
+            try:
+                self._validated_options(self._require(slug), options)
+            except ValueError:
+                return False
+            return True
+
     def configure(self, slug, options):
         with self._lock:
             record = self._require(slug)
-            if not isinstance(options, dict) or options:
-                raise ValueError("This app profile does not deliver runtime options")
+            if record["target"] == "removed":
+                raise ValueError("Uninstall is still pending")
+            updated = self._validated_options(record, options)
+            if slug == EMQX_SLUG and updated != record.get("runtime_options"):
+                if not self._admitted(record):
+                    raise ValueError("The installed image has no current admission")
+                record["runtime_options"] = updated
+                record["generation"] += 1
+                self._store(record)
+                self._apply(record)
             return self._view(record)
 
     def _change(self, slug, target, *, restart=False):

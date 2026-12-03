@@ -44,6 +44,7 @@ class Runtime:
     def __init__(self):
         self.services = {}
         self.changes = []
+        self.environment = {}
         self.fail_after_apply = False
 
     def observe(self, slug):
@@ -55,7 +56,8 @@ class Runtime:
             }
         return None
 
-    def apply(self, slug, *, image, running, generation):
+    def apply(self, slug, *, image, running, generation, environment=()):
+        self.environment[slug] = environment
         spec = (image, running, generation)
         if self.services.get(slug) != spec:
             self.changes.append((slug, spec))
@@ -81,13 +83,14 @@ class ControllerTest(unittest.TestCase):
         self.runtime = Runtime()
         self.admissions = {SLUG: {"1.0.0": OLD, "1.1.0": NEW}}
 
-    def open(self, admissions=None):
+    def open(self, admissions=None, **kwargs):
         return Controller(
             self.catalog,
             self.runtime,
             self.path,
             arch="amd64",
             admissions=self.admissions if admissions is None else admissions,
+            **kwargs,
         )
 
     def test_catalog_admission_and_stopped_install(self):
@@ -180,6 +183,39 @@ class ControllerTest(unittest.TestCase):
     def test_second_controller_cannot_acquire_the_same_state(self):
         with self.open(), self.assertRaisesRegex(RuntimeError, "already"):
             self.open()
+
+    def test_opt_in_configuration_is_persisted_and_replayed(self):
+        from hassfleet.emqx import EMQX_SLUG
+
+        self.catalog.release = replace(
+            self.catalog.release,
+            slug=EMQX_SLUG,
+            options={"env_vars": []},
+            schema={"env_vars": [{"name": "str", "value": "str"}]},
+            unsupported=("host_network", "ingress", "map"),
+        )
+        self.admissions = {EMQX_SLUG: {"1.0.0": OLD}}
+        with self.open() as controller:
+            self.assertTrue(controller.catalog()[0].unsupported)
+
+        options = {
+            "env_vars": [{"name": "EMQX_LOG__CONSOLE__LEVEL", "value": "warning"}]
+        }
+        with patch("hassfleet.controller.permits_release", return_value=True):
+            with self.open(emqx_lab=True) as controller:
+                controller.install(EMQX_SLUG)
+                controller.start(EMQX_SLUG)
+                controller.configure(EMQX_SLUG, options)
+                self.assertEqual(controller.info(EMQX_SLUG)["options"], options)
+                with self.assertRaises(ValueError):
+                    controller.configure(EMQX_SLUG, {"env_vars": [{"name": "SECRET"}]})
+            with self.open(emqx_lab=True) as controller:
+                self.assertEqual(controller.reconcile(), {})
+                self.assertEqual(
+                    self.runtime.environment[EMQX_SLUG],
+                    ("EMQX_LOG__CONSOLE__LEVEL=warning",),
+                )
+                self.assertEqual(self.runtime.services[EMQX_SLUG], (OLD, True, 2))
 
 
 if __name__ == "__main__":

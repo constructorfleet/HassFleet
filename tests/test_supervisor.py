@@ -75,6 +75,10 @@ class Controller:
     def install(self, slug):
         self.calls.append(("install", slug, get_ident()))
 
+    def validate_options(self, slug, options):
+        self.info(slug)
+        return not options
+
     def configure(self, slug, options):
         if options:
             raise ValueError("Sensitive value from rejected options")
