@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 1 || "$1" != desktop-linux ]]; then
-    printf 'Usage: bash run.sh desktop-linux\n' >&2
+if [[ $# -lt 1 || $# -gt 2 || "$1" != desktop-linux || ( $# == 2 && "$2" != --websocket ) ]]; then
+    printf 'Usage: bash run.sh desktop-linux [--websocket]\n' >&2
     exit 2
 fi
 desktop=(docker --context desktop-linux)
@@ -30,6 +30,8 @@ private=emqx-private
 lan=emqx-synthetic-lan
 api=supervisor
 relay=mqtt-relay
+websocket=${2:-}
+paho_wheel=paho_mqtt-2.1.0-py3-none-any.whl
 tmp=$(mktemp -d)
 app_token=$(openssl rand -hex 24)
 created_net=
@@ -123,6 +125,15 @@ probe() {
         "$python" python -B /probe.py "$mode" "$host" "$prefix"
 }
 
+websocket_probe() {
+    nested "$manager" run --rm --label "$label" --network "$lan" \
+        --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --mount type=bind,source=/lab/fixtures,target=/fixtures,readonly \
+        --mount type=bind,source=/lab/control,target=/probe-secret,readonly \
+        --env "PYTHONPATH=/fixtures/$paho_wheel" \
+        "$python" python -B /fixtures/websocket_probe.py "$1" "$relay" "$prefix"
+}
+
 dashboard_available() {
     nested "$manager" run --rm --label "$label" --network "$private" --cap-drop ALL --read-only \
         "$python" python -B -c '
@@ -179,6 +190,13 @@ nested "$manager" network create --label "$label" --driver overlay --internal --
     printf "%s" emqx@127.0.0.1 >/lab/data/emqx/node.name'
 "${desktop[@]}" cp "$tmp/options.json" "$manager:/lab/data/options.json"
 for file in probe.py app_api.py tcp_relay.py; do "${desktop[@]}" cp "$file" "$manager:/lab/fixtures/$file"; done
+if [[ -n "$websocket" ]]; then
+    paho_url=https://files.pythonhosted.org/packages/c4/cb/00451c3cf31790287768bb12c6bec834f5d292eaf3022afc88e14b8afc94
+    curl -fsSL --max-time 15 "$paho_url/$paho_wheel" > "$tmp/$paho_wheel"
+    [[ "$(shasum -a 256 "$tmp/$paho_wheel" | cut -d' ' -f1)" == 6db9ba9b34ed5bc6b6e3812718c7e06e2fd7444540df2455d2c51bd58808feee ]]
+    "${desktop[@]}" cp "$tmp/$paho_wheel" "$manager:/lab/fixtures/$paho_wheel"
+    "${desktop[@]}" cp websocket_probe.py "$manager:/lab/fixtures/websocket_probe.py"
+fi
 
 wait "$python_pull"
 nested "$manager" run --rm --label "$label" --network none --cap-drop ALL --read-only \
@@ -242,11 +260,18 @@ probe "$private" setup "$app"
 
 nested "$manager" service create --detach --no-resolve-image --label "$label" --name "$relay" \
     --network "$private" --network "$lan" --constraint "node.id==$manager_id" --cap-drop ALL --read-only \
+    --env "LAB_MQTT_WEBSOCKET=${websocket:+1}" \
     --mount type=bind,source=/lab/fixtures/tcp_relay.py,target=/relay.py,readonly \
     "$python" python -B /relay.py >/dev/null
+[[ -z "$(nested "$manager" service inspect --format '{{range .Endpoint.Spec.Ports}}{{println .PublishedPort}}{{end}}' "$relay")" ]]
 relay_ready() {
     nested "$manager" run --rm --label "$label" --network "$lan" --cap-drop ALL --read-only \
-        "$python" python -B -c 'import socket; socket.create_connection(("mqtt-relay", 1883), timeout=3).close()' >/dev/null 2>&1
+        "$python" python -B -c '
+import socket
+import sys
+for port in (1883, 8083) if sys.argv[1] == "--websocket" else (1883,):
+    socket.create_connection(("mqtt-relay", port), timeout=3).close()
+' "$websocket" >/dev/null 2>&1
 }
 wait_for relay_ready
 probe "$lan" read "$relay"
@@ -259,6 +284,7 @@ except OSError:
     exit(0)
 raise SystemExit("Unexpected dashboard access on synthetic LAN")'
 printf '%s\n' 'PASS synthetic LAN uses its MQTT-only relay while dashboard remains private'
+if [[ -n "$websocket" ]]; then websocket_probe setup; fi
 
 cookie_hash=$("${desktop[@]}" exec "$manager" sha256sum /lab/data/emqx/node.cookie)
 assert_app
@@ -285,4 +311,5 @@ wait_for dashboard_available
 [[ "$("${desktop[@]}" exec "$worker" cat /lab/data/emqx/node.name)" == emqx@127.0.0.1 ]]
 probe "$private" verify "$app"
 probe "$lan" read "$relay"
+if [[ -n "$websocket" ]]; then websocket_probe verify; fi
 printf '%s\n' 'PASS clean worker replacement retains EMQX identity, dashboard password, MQTT user and message'

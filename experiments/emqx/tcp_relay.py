@@ -1,6 +1,9 @@
-"""Forward the one MQTT port from the synthetic LAN to its fixed app target."""
+"""Forward only the admitted MQTT ports to their fixed app targets."""
 
 import asyncio
+import os
+from contextlib import AsyncExitStack
+from functools import partial
 
 
 async def pump(reader, writer):
@@ -9,10 +12,10 @@ async def pump(reader, writer):
         await writer.drain()
 
 
-async def relay(client_reader, client_writer):
+async def relay(port, client_reader, client_writer):
     try:
         broker_reader, broker_writer = await asyncio.wait_for(
-            asyncio.open_connection("emqx", 1883), 5
+            asyncio.open_connection("emqx", port), 5
         )
         try:
             async with asyncio.timeout(30):
@@ -33,8 +36,13 @@ async def relay(client_reader, client_writer):
 
 
 async def main():
-    async with await asyncio.start_server(relay, "0.0.0.0", 1883) as server:
-        await server.serve_forever()
+    websocket = os.environ.get("LAB_MQTT_WEBSOCKET") == "1"
+    ports = (1883, 8083) if websocket else (1883,)
+    async with AsyncExitStack() as servers:
+        for port in ports:
+            server = await asyncio.start_server(partial(relay, port), "0.0.0.0", port)
+            await servers.enter_async_context(server)
+        await asyncio.Future()
 
 
 if __name__ == "__main__":
