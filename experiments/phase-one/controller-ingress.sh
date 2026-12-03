@@ -115,7 +115,10 @@ run_ingress_browser() {
        ! grep -Fq '"phase":"dashboard","passed":true' "$browser_dir/playwright.txt"; then
         outer exec "$core" cat /run/lab-ingress-browser.json |
             python3 "$here/controller_ingress_browser.py" redact "$browser_dir/playwright.txt" "$origin" >&2
-        return 1
+        # Finish the service lifecycle before the outer runner raises this exit status.
+        # shellcheck disable=SC2034
+        browser_result=1
+        return 0
     fi
     printf 'BROWSER PASS stock EMQX dashboard login and Overview via Core\n'
 }
@@ -137,5 +140,4 @@ verify_controller_ingress() {
     check_ingress_core_peer
     check_dashboard_peer_isolation
     start_ingress_core
-    if [[ "$emqx_browser" == 1 ]]; then run_ingress_browser; fi
 }

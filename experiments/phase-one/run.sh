@@ -65,6 +65,7 @@ browser_net="$prefix-browser-net"
 controller_ip=
 browser_dir=
 browser_started=
+browser_result=0
 outer_net="$prefix-outer"
 socket_volume="$prefix-socket"
 state_volume="$prefix-state"
@@ -338,7 +339,11 @@ if [[ "$mode" == --emqx-ingress ]]; then
 fi
 if [[ "$mode" == --emqx || "$mode" == --emqx-ingress ]]; then
     run_emqx
-    exit 0
+    if [[ "$emqx_browser" == 1 ]]; then
+        run_ingress_browser
+    fi
+    finish_emqx
+    exit "$browser_result"
 fi
 stage configure /lab "$architecture" "$cluster_id" "$node_id" "$overlay" "$prefix"
 if [[ "$mode" == --browser ]]; then start_browser_network; fi

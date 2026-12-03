@@ -54,7 +54,7 @@ emqx_mqtt() {
 }
 
 run_emqx() {
-    local path=/addons/a0d7b954_emqx original options name emqx_token
+    local path=/addons/a0d7b954_emqx name emqx_token
     emqx_token=$(openssl rand -hex 32)
     local api_volume="$prefix-options" probe_volume="$prefix-probe"
     nested volume create --label "$label" "$api_volume" >/dev/null
@@ -110,6 +110,10 @@ OPTIONS
     else
         verify_emqx_options "$path" "$probe_volume" "$name"
     fi
+}
+
+finish_emqx() {
+    local path=/addons/a0d7b954_emqx
     api POST "$path/stop"
     wait_for test_stopped_emqx
     wait_for api POST "$path/uninstall"
