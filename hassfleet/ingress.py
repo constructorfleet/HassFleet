@@ -515,7 +515,14 @@ class Ingress:
         self, request: web.Request, path: str, dashboard_auth: bool
     ) -> web.Response:
         query_keys = _QUERY_KEYS
-        if path == "api/v5/logout":
+        if path.endswith((".woff", ".woff2", ".ttf")):
+            query_keys = {"t"}
+            versions = request.query.getall("t", [])
+            if versions and (
+                len(versions) != 1 or not re.fullmatch(r"[0-9]{13}", versions[0])
+            ):
+                raise web.HTTPBadRequest(text="Unexpected font cache version")
+        elif path == "api/v5/logout":
             query_keys = {"backend"}
             if request.query.getall("backend", []) not in ([], ["local"]):
                 raise web.HTTPBadRequest(text="Unexpected dashboard logout backend")

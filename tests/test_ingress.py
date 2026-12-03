@@ -138,6 +138,18 @@ class IngressTests(IsolatedAsyncioTestCase):
             if expected == 200:
                 return (await response.json())["data"]["session"]
 
+    async def test_pinned_dashboard_fonts_accept_numeric_cache_version(self):
+        token = await self.session()
+        path = self.path(self.ingress, "static/iconfont-B6rXyv5A.woff2")
+        async with self.client.get(
+            path + "?t=1759994469463", cookies={COOKIE: token}
+        ) as reply:
+            self.assertEqual(reply.status, 200)
+        for query in ("?t=external", "?t=1&t=2"):
+            async with self.client.get(path + query, cookies={COOKIE: token}) as reply:
+                self.assertEqual(reply.status, 400)
+        self.assertEqual(len(self.calls), 1)
+
     async def test_sidebar_preference_controls_discovery_and_push(self):
         enabled = False
 
