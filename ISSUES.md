@@ -33,6 +33,6 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 
 - HF-11 has a read-only native catalog, atomic snapshot validation and explicit HTTPS fetch of pinned revisions. App signature and runtime review inform operator-controlled digest admission.
 - HF-12 has durable intent and a fixed-placement Swarm adapter. The [Phase 1 controller report](docs/phase-1.md) describes recovery checks and limits.
-- HF-13 has the authenticated adapter and stock Core startup and catalog validation. Combined stock browser lifecycle and additional app profiles remain open.
+- HF-13 passes for the Phase 1 lab profile. The [stock browser run](experiments/phase-one/evidence-browser.md) recorded the complete lifecycle and matched each action to Swarm state. Additional app profiles are tracked under HF-21.
 
-Phase 1 lab development is open. Subsequent phases and production deployment need their own evidence and approval. Each phase requires green checks for touched contracts and an explicit acceptance review.
+Phase 1 has acceptance evidence for the constrained lab profile. Subsequent phases and production deployment need their own evidence and approval. Each phase requires green checks for touched contracts and an explicit acceptance review.

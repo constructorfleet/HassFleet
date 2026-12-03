@@ -52,4 +52,4 @@ The runner publishes only the stock Core UI on an ephemeral host-loopback port. 
 
 The browser drives the catalog, install, start, logs, restart, update, stop and uninstall. The Engine independently verifies the pinned digests, task generations, real overlay HTTP and quiescence. The controller is replaced with its state volume intact and a newer catalog snapshot. The runner checks that the task and generation survived, then restarts only lab Core to refresh its native update entity. The existing browser session reloads before installing the update.
 
-See the [live smoke evidence](evidence.md).
+See the [stock browser acceptance](evidence-browser.md) and [direct HTTP smoke evidence](evidence.md).
