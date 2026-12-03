@@ -19,6 +19,7 @@ jobs:
           find experiments -name '*.sh' -print0 | xargs -0 shellcheck
           find experiments \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n 1 node --check
           node --test experiments/linux-lifecycle/test_browser_guest.mjs
+          node --test experiments/matter-hub/network-client/acceptance.test.mjs
           bash experiments/swarm/test.sh
           bash experiments/linux-lifecycle/test.sh
           bash experiments/linux-ingress/test.sh
@@ -26,6 +27,7 @@ jobs:
           python3 -m unittest discover -s experiments/swarm
           python3 -m unittest discover -s experiments/linux-storage
           python3 -m unittest discover -s experiments/credential-lifecycle
+          python3 -m unittest experiments/matter-hub/run_guard_test.py
       - name: Check fixture formatting and Linux LAN tests
         run: |
           python3 -m venv "$RUNNER_TEMP/hassfleet-checks"
