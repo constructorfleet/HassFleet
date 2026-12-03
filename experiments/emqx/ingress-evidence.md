@@ -18,3 +18,14 @@ The stock Core WebSocket issued an owner session and refused to issue an EMQX se
 The workload bearer read its own startup options and received HTTP 403 for Supervisor management information. The runner verified cleanup left no labeled containers, networks or volumes, and Desktop remained outside Swarm mode.
 
 The package's NGINX listener on 18083 accepts peers on any attached app network. Its backend binds to container loopback on port 18081. Extending this result to an MQTT network requires a relay or packet policy that preserves dashboard isolation while exposing only the admitted MQTT listener. Core's session request sends a user ID and does not send the app slug to Supervisor. The sibling-session denial in this lab exercises role checks across two panels. Same-user app-bound cookies, full browser behavior, EMQX WebSocket routes, app restart, and cross-node Swarm placement are separate acceptance checks. [Pinned NGINX config](https://github.com/hassio-addons/app-emqx/blob/e0d0d4f3c65d0212347b093724d1b8a036f5578c/emqx/rootfs/etc/nginx/servers/emqx.conf) · [Core's session command](https://github.com/home-assistant/core/blob/92da9f154079459b9e547126f9bd9fce726de16a/homeassistant/components/hassio/websocket_api.py#L218-L242).
+
+## Startup capabilities
+
+A temporary copy of the same ARM64 test appended these flags to the EMQX container's `docker run` command while keeping `no-new-privileges` enabled.
+
+```text
+--cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID
+--tmpfs /var/lib/nginx:rw,nosuid,nodev,noexec,mode=0755
+```
+
+The reduced profile passed the entire Core ingress test and exited zero within a normal 12-second Docker stop window. The tmpfs held only NGINX scratch files and used Docker's default size. With the packaged filesystem, both a zero-capability probe and a probe with the preceding three capabilities plus `KILL` failed when NGINX tried to create `/var/lib/nginx/body`. With the scratch mount, dropping `CHOWN`, `SETUID`, or `SETGID` individually caused the corresponding NGINX system call to fail and prevented the dashboard from responding. The successful three-capability run used neither `KILL` nor `DAC_OVERRIDE`. Swarm service mount semantics and AMD64 need their own verification.
