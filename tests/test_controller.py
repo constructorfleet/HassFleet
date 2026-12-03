@@ -206,11 +206,14 @@ class ControllerTest(unittest.TestCase):
                 controller.install(EMQX_SLUG)
                 controller.start(EMQX_SLUG)
                 controller.configure(EMQX_SLUG, options)
+                self.assertFalse(controller.info(EMQX_SLUG)["ingress_panel"])
+                controller.set_ingress_panel(EMQX_SLUG, True)
                 self.assertEqual(controller.info(EMQX_SLUG)["options"], options)
                 with self.assertRaises(ValueError):
                     controller.configure(EMQX_SLUG, {"env_vars": [{"name": "SECRET"}]})
             with self.open(emqx_lab=True) as controller:
                 self.assertEqual(controller.reconcile(), {})
+                self.assertTrue(controller.info(EMQX_SLUG)["ingress_panel"])
                 self.assertEqual(
                     self.runtime.environment[EMQX_SLUG],
                     ("EMQX_LOG__CONSOLE__LEVEL=warning",),

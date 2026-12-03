@@ -17,6 +17,7 @@ COOKIE = "ingress_session"
 class IngressTests(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.calls = []
+        self.panel_pushes = []
         self.users = [
             {
                 "id": OWNER,
@@ -73,7 +74,12 @@ class IngressTests(IsolatedAsyncioTestCase):
             await socket.close()
             return socket
 
+        async def core_panel(request):
+            self.panel_pushes.append((request.method, request.match_info["slug"]))
+            return web.Response()
+
         core = web.Application()
+        core.router.add_route("*", "/api/hassio_push/panel/{slug}", core_panel)
         core.router.add_get("/api/websocket", core_users)
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
@@ -131,6 +137,24 @@ class IngressTests(IsolatedAsyncioTestCase):
             self.assertEqual(response.status, expected)
             if expected == 200:
                 return (await response.json())["data"]["session"]
+
+    async def test_sidebar_preference_controls_discovery_and_push(self):
+        enabled = False
+
+        async def panel_enabled():
+            return enabled
+
+        client, ingress = await self.open_client(panel_enabled=panel_enabled)
+        headers = {"Authorization": "Bearer core"}
+        async with client.get("/ingress/panels", headers=headers) as response:
+            self.assertEqual((await response.json())["data"]["panels"], {})
+        enabled = True
+        self.running = False
+        await ingress.notify_panel(True)
+        async with client.get("/ingress/panels", headers=headers) as response:
+            self.assertTrue((await response.json())["data"]["panels"][SLUG]["admin"])
+        await ingress.notify_panel(False)
+        self.assertEqual(self.panel_pushes, [("POST", SLUG), ("DELETE", SLUG)])
 
     async def test_core_routes_and_admin_lookup_gate_the_single_app(self):
         self.assertEqual(self.ingress.public_info("other_app"), {})

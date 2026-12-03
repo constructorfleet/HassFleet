@@ -242,14 +242,18 @@ class Controller:
             if observed and observed_image == record["image"]
             else "unknown"
         )
+        admitted = self._admitted(record)
         return {
             **release,
             "options": record.get("runtime_options", release["options"]),
-            "emqx_lab": slug == EMQX_SLUG and self._admitted(record),
+            "emqx_lab": slug == EMQX_SLUG and admitted,
+            "ingress_panel": admitted
+            and record["target"] != "removed"
+            and record.get("ingress_panel", False),
             "image": record["image"],
             "observed_image": observed_image,
             "state": state,
-            "desired_state": record["target"] if self._admitted(record) else "stopped",
+            "desired_state": record["target"] if admitted else "stopped",
             "version_latest": latest.version if latest else release["version"],
             "update_available": bool(
                 latest
@@ -330,6 +334,20 @@ class Controller:
                 self._store(record)
                 self._apply(record)
             return self._view(record)
+
+    def set_ingress_panel(self, slug, enabled):
+        with self._lock:
+            record = self._require(slug)
+            if (
+                type(enabled) is not bool
+                or slug != EMQX_SLUG
+                or not self._admitted(record)
+                or record["target"] == "removed"
+            ):
+                raise ValueError("Sidebar preference requires an admitted EMQX app")
+            if record.get("ingress_panel", False) != enabled:
+                record["ingress_panel"] = enabled
+                self._store(record)
 
     def _change(self, slug, target, *, restart=False):
         with self._lock:

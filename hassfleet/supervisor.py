@@ -1,6 +1,6 @@
 """The Core-facing HTTP subset of the Home Assistant Supervisor contract."""
 
-from asyncio import to_thread
+from asyncio import Lock, to_thread
 from functools import partial
 from hmac import compare_digest
 from urllib.parse import urlsplit
@@ -262,6 +262,7 @@ class _Supervisor:
         self.controller = controller
         self.arch = arch
         self.ingress = ingress
+        self._panel_lock = Lock()
 
     async def invoke(self, operation, *args, **kwargs):
         # Callers provide operation names from the adapter's own route table.
@@ -422,6 +423,9 @@ class _Supervisor:
                 "options": record["options"],
                 "schema": _EMQX_UI_SCHEMA if record.get("emqx_lab") else [],
                 **ingress,
+                "ingress_panel": record.get("ingress_panel", False)
+                if ingress
+                else None,
             }
         )
 
@@ -445,16 +449,35 @@ class _Supervisor:
             await self.require_available(slug)
         if operation != "install":
             self.invalidate_ingress(slug)
-        await self.invoke(operation, slug)
+        if operation == "remove" and self.ingress and self.ingress.public_info(slug):
+            async with self._panel_lock:
+                await self.invoke(operation, slug)
+                await self.ingress.notify_panel(False)
+        else:
+            await self.invoke(operation, slug)
         return _ok()
 
     async def configure(self, request):
         body = await _body(request)
+        slug = request.match_info["slug"]
+        if set(body) == {"ingress_panel"}:
+            enabled = body["ingress_panel"]
+            if (
+                type(enabled) is not bool
+                or not self.ingress
+                or not self.ingress.public_info(slug)
+            ):
+                raise web.HTTPBadRequest(
+                    text="Expected a sidebar preference for an ingress app"
+                )
+            async with self._panel_lock:
+                await self.invoke("set_ingress_panel", slug, enabled)
+                await self.ingress.notify_panel(enabled)
+            return _ok()
         if set(body) != {"options"} or (
             body["options"] is not None and not isinstance(body["options"], dict)
         ):
             raise web.HTTPBadRequest(text="Expected the app options object")
-        slug = request.match_info["slug"]
         self.invalidate_ingress(slug)
         await self.invoke("configure", slug, body["options"] or {})
         return _ok()

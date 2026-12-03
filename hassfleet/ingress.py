@@ -230,6 +230,7 @@ class Ingress:
         core_socket: str | Path,
         core_peer: str | None = None,
         app_status: Callable[[], Awaitable[bool]] | None = None,
+        panel_enabled: Callable[[], Awaitable[bool]] | None = None,
         session_ttl: float = 15 * 60,
         login_limit: int = 12,
     ) -> None:
@@ -245,6 +246,7 @@ class Ingress:
         self._core_socket = socket
         self._core_peer = _private_ipv4(core_peer or "127.0.0.1")
         self._app_status = app_status
+        self._panel_enabled = panel_enabled
         self._session_ttl = session_ttl
         self._login_limit = login_limit
         self._route = secrets.token_urlsafe(32)
@@ -372,10 +374,44 @@ class Ingress:
             raise web.HTTPUnauthorized
         return session
 
+    async def notify_panel(self, enabled: bool) -> None:
+        """Ask Core to refresh or remove this app's sidebar panel."""
+        try:
+            async with (
+                ClientSession(
+                    connector=UnixConnector(path=self._core_socket),
+                    timeout=ClientTimeout(total=5),
+                    trust_env=False,
+                ) as client,
+                client.request(
+                    "POST" if enabled else "DELETE",
+                    f"http://localhost/api/hassio_push/panel/{self._slug}",
+                    allow_redirects=False,
+                ) as response,
+            ):
+                if response.status == 200:
+                    return
+        except (ClientError, OSError, TimeoutError):
+            pass
+        raise web.HTTPServiceUnavailable(
+            text="Core could not refresh the sidebar panel"
+        )
+
     async def _panels(self, request: web.Request) -> web.Response:
         self._require_core_peer(request)
         panels = {}
-        if await self._running():
+        try:
+            async with asyncio.timeout(5):
+                enabled = (
+                    await self._panel_enabled()
+                    if self._panel_enabled is not None
+                    else await self._running()
+                )
+        except (OSError, RuntimeError, TimeoutError):
+            raise web.HTTPServiceUnavailable(
+                text="Sidebar preference unavailable"
+            ) from None
+        if enabled is True:
             panels[self._slug] = {
                 "title": "EMQX",
                 "icon": "mdi:pipe",

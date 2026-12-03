@@ -75,6 +75,9 @@ class Controller:
     def install(self, slug):
         self.calls.append(("install", slug, get_ident()))
 
+    def set_ingress_panel(self, slug, enabled):
+        self.records[slug]["ingress_panel"] = enabled
+
     def validate_options(self, slug, options):
         self.info(slug)
         return not options
@@ -327,6 +330,12 @@ class IngressIntegrationTest(IsolatedAsyncioTestCase):
         class IngressFixture:
             invalidations = 0
 
+            def __init__(self):
+                self.panel_updates = []
+
+            async def notify_panel(self, enabled):
+                self.panel_updates.append(enabled)
+
             def invalidate(self):
                 self.invalidations += 1
 
@@ -377,5 +386,28 @@ class IngressIntegrationTest(IsolatedAsyncioTestCase):
             self.assertEqual(reply.status, 401)
         async with client.post("/ingress/session", headers=headers) as reply:
             self.assertEqual(reply.status, 200)
+        async with client.post(
+            f"/addons/{EMQX_SLUG}/options",
+            headers=headers,
+            json={"ingress_panel": True},
+        ) as reply:
+            self.assertEqual(reply.status, 200)
+        async with client.get(f"/addons/{EMQX_SLUG}/info", headers=headers) as reply:
+            self.assertTrue((await reply.json())["data"]["ingress_panel"])
+        async with client.post(
+            f"/addons/{EMQX_SLUG}/options",
+            headers=headers,
+            json={"ingress_panel": "true"},
+        ) as reply:
+            self.assertEqual(reply.status, 400)
+        async with client.post(
+            f"/addons/{APP}/options", headers=headers, json={"ingress_panel": True}
+        ) as reply:
+            self.assertEqual(reply.status, 400)
+        async with client.post(
+            f"/addons/{EMQX_SLUG}/uninstall", headers=headers
+        ) as reply:
+            self.assertEqual(reply.status, 200)
+        self.assertEqual(ingress.panel_updates, [True, False])
         async with client.get("/ingress/other/path") as reply:
             self.assertEqual(reply.status, 401)

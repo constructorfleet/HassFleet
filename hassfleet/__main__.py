@@ -57,12 +57,18 @@ def main():
             emqx_lab=config.emqx_lab,
         ) as controller:
 
-            async def emqx_started():
+            async def emqx_info():
                 try:
-                    record = await asyncio.to_thread(controller.info, EMQX_SLUG)
+                    return await asyncio.to_thread(controller.info, EMQX_SLUG)
                 except (KeyError, RuntimeError):
-                    return False
-                return record["emqx_lab"] and record["state"] == "started"
+                    return {}
+
+            async def emqx_started():
+                record = await emqx_info()
+                return record.get("emqx_lab", False) and record["state"] == "started"
+
+            async def emqx_panel():
+                return (await emqx_info()).get("ingress_panel", False)
 
             ingress = None
             if settings := config.emqx_ingress:
@@ -72,6 +78,7 @@ def main():
                     core_socket=settings.core_socket,
                     core_peer=settings.core_peer,
                     app_status=emqx_started,
+                    panel_enabled=emqx_panel,
                 )
             app = create_app(
                 controller,
