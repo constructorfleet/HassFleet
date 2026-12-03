@@ -37,3 +37,7 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 - HF-13 passes for the Phase 1 lab profile. The [stock browser run](experiments/phase-one/evidence-browser.md) recorded the complete lifecycle and matched each action to Swarm state. Additional app profiles are tracked under HF-21.
 
 Phase 1 has acceptance evidence for the constrained lab profile. Subsequent phases and production deployment need their own evidence and approval. Each phase requires green checks for touched contracts and an explicit acceptance review.
+
+## Phase 2 EMQX status
+
+HF-23 has passed the fixed-placement EMQX controller lab, a separately monitored clean two-node MQTT handoff, and stock Core dashboard ingress through a lab relay. Integrating the ingress relay with the controller and qualifying the production network, storage and image admission remain open. [EMQX profile and evidence](docs/phase-2/emqx.md).

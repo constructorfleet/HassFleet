@@ -1,26 +1,30 @@
 # EMQX compatibility profile
 
-HF-23 selects the Home Assistant Community EMQX app as the first Phase 2 workload. This profile starts with repository metadata pinned at source commit `e0d0d4f3c65d0212347b093724d1b8a036f5578c` (tag `v0.10.1`) and current source observations checked at `2fe826ecb01078e40c05983adc41ea3e7325754e`. The moving repository head is metadata context only. The release tag and app image digest must both be pinned before workload execution.
+HF-23 uses Home Assistant Community EMQX `0.10.1`. The app source is `e0d0d4f3c65d0212347b093724d1b8a036f5578c`. The generated store manifest is pinned at Community Apps repository commit `8f6edd7051eeec606c0ae1f909a5bf3ccf1af9d1` with SHA-256 `67bc43e2519cc7b04acc1bb3a22b013ec2561f38c8f7474076f211117bb5b9be`. [App release](https://github.com/hassio-addons/app-emqx/releases/tag/v0.10.1) · [Store manifest](https://github.com/hassio-addons/repository/blob/8f6edd7051eeec606c0ae1f909a5bf3ccf1af9d1/emqx/config.yaml)
 
-The app manifest declares `ingress: true`, streaming ingress, dashboard port `18083`, writable `ssl` and `addon_config` mappings, `host_network: true`, and options `env_vars` validated against `EMQX_` variable names. The current Phase 1 runtime admits an empty options schema and no mappings, ingress or host networking. Catalog inspection therefore rejects the release. This record does not approve deployment of the upstream image.
+| OCI image `ghcr.io/hassio-addons/emqx` | SHA-256 |
+| --- | --- |
+| Index | `de30745971da9908460ca5430bfc3fe0428a3006fd9e764a8b7b2931fd47a48d` |
+| linux/amd64 | `605401c62ea02e7b26c1e65407d952266fdab18c145e2cb7f8fcadc36d088809` |
+| linux/arm64 | `4e991dc64e70ae8480e0a569caaa1b94a856548a58423a065080d5186827a075` |
 
-## Workload contract to implement
+The manifest requests host networking, streaming dashboard ingress, `addon_config:rw`, and an `ssl` mapping. The latter is read-only by default. The lab profile explicitly substitutes a private overlay and fixed placement. The stock entrypoint starts the broker with its data and stable node name under `/data/emqx`. It logs every Bashio `env_vars` value. HassFleet validates and persists the one nonsecret console log setting supported by this profile, and applies it as a container environment variable. The app retains its own dashboard authentication. [Pinned startup script](https://github.com/hassio-addons/app-emqx/blob/e0d0d4f3c65d0212347b093724d1b8a036f5578c/emqx/rootfs/etc/s6-overlay/s6-rc.d/emqx/run) · [App documentation](https://github.com/hassio-addons/app-emqx/blob/e0d0d4f3c65d0212347b093724d1b8a036f5578c/emqx/DOCS.md)
 
-1. Validate EMQX options against the pinned manifest schema. Translate `env_vars` as a list of `{name, value}` pairs into the exact container environment. Reject duplicate names, names outside `EMQX_([A-Z0-9_])+`, invalid value types, null bytes, and oversized configuration. Never place values in logs, errors, command arguments or store metadata.
-2. Map `addon_config` to an app-owned persistent directory and `ssl` to the operator-provisioned certificate directory. Resolve each path under an allowlisted root, set ownership and permissions, and refuse symlinks or path escape. Keep the node name stable across restart. The data path required by the pinned app entrypoint is `/data/emqx`.
-3. Give the workload only app-scoped overlay connectivity. Do not reproduce `host_network` as a manifest default. Publish explicit MQTT listener ports only through an operator-selected network profile. Decide separately how physical LAN MQTT clients reach the broker while preserving mDNS/SSDP discovery.
-4. Implement ingress for the dashboard with per-app identity and authenticated HTTP/WebSocket proxying. Never publish port `18083` directly. Keep the app's own dashboard authentication enabled. The app's documented default `admin/public` password requires a tested first-run rotation path before considering a reachable dashboard acceptable.
-5. Verify restart and replacement preserve `/data/emqx`, options, dashboard users, authentication records and retained MQTT messages. A stopped or partitioned task must be confirmed quiescent before storage ownership changes.
-6. Review image provenance, license and both platform vulnerability scans by immutable digest. Community documentation identifies EMQX 6 as Business Source License 1.1 with a single-node Community License grant. Record the license file from the app image or source at the pinned release before admission.
+The dashboard is served on port `18083` inside the app network. The image's NGINX listener accepts connections from peers on that network. A production design needs dedicated gateway access so MQTT clients can reach their broker listener without direct dashboard access. The native dashboard relay and a routed MQTT endpoint have separate acceptance checks. Scope the dashboard to a stock Core authorized owner and require independent EMQX login. Use a fresh account secret and verify anonymous MQTT denial after bootstrap. [EMQX listener documentation](https://docs.emqx.com/en/emqx/latest/get-started/deploy/install.html)
 
-## Acceptance plan
+## Admission
 
-`experiments/emqx/README.md` will define a disposable Swarm run with a fresh EMQX data volume and a synthetic MQTT client. Acceptance requires manifest and option tests, task-spec isolation assertions, MQTT publish/subscribe from Core-side and LAN-side test networks, dashboard access through Core-authorized ingress, direct dashboard denial, wrong-app and expired-session denial, restart with retained-message recovery, controller restart, and verified volume ownership. Capture app source SHA, image index and platform digests, Engine version, test network topology and sanitized results. Do not mount hardware, use production storage, expose production ports, or attach the production Swarm.
+Production admission is open. On December 2, 2026, a remote Trivy `0.77.0` image scan reported 19 Critical and 212 High findings on each platform, counted by vulnerability ID, package, severity, and reported fixed version. The result describes image inventory. Reachability, publisher signatures and any exceptions require separate review. The image reports `MIT AND BUSL-1.1`. The app publisher describes the bundled Community License as single node. This profile exercises one broker replica. [App licensing and deployment notes](https://github.com/hassio-addons/app-emqx/blob/e0d0d4f3c65d0212347b093724d1b8a036f5578c/emqx/DOCS.md)
 
-## Source evidence
+## Lab results
 
-- [EMQX app v0.10.1 release](https://github.com/hassio-addons/app-emqx/releases/tag/v0.10.1)
-- [Pinned app manifest](https://github.com/hassio-addons/app-emqx/blob/e0d0d4f3c65d0212347b093724d1b8a036f5578c/emqx/config.yaml)
-- [Pinned EMQX app documentation](https://github.com/hassio-addons/app-emqx/blob/e0d0d4f3c65d0212347b093724d1b8a036f5578c/emqx/DOCS.md)
-- [Official EMQX Docker persistence and network guidance](https://docs.emqx.com/en/emqx/latest/get-started/deploy/install-docker.html)
-- [Official EMQX default listener address](https://docs.emqx.com/en/emqx/latest/guides/access-control/security-profile.html)
+| Check | Result |
+| --- | --- |
+| HassFleet controller on nested Swarm | Installed the real stock app from the pinned Community store manifest, started and configured it, verified that an unsafe option was denied, and recovered across controller replacement. Stop reached zero replicas and uninstall removed the service. The ARM64 test at `321c0e7` verified that an authenticated retained MQTT message and the rotated dashboard credential survived an app task replacement. |
+| Workload isolation | The controller service uses two labeled local volumes for `/data` and `/config`, no published ports, and a private internal overlay. The running task showed `NoNewPrivs: 1` and `/var/lib/nginx` mounted `rw,nosuid,nodev,noexec`. The stock image needed `CHOWN`, `SETUID`, and `SETGID` with that scratch mount. |
+| MQTT and clean handoff | Authenticated retained MQTT passed on a two-node ARM64 Swarm and through a synthetic LAN relay that exposed MQTT only. The replacement retained the node identity, dashboard password, MQTT user and message after the source stopped. [MQTT evidence](../../experiments/emqx/evidence-mqtt.md). |
+| Native ingress | Stock Core authorized the owner to retrieve the real dashboard and a JavaScript asset through a separate lab relay on internal bridges. Missing, invalid, expired and wrong-role sessions were denied. EMQX also required its own dashboard login. [Ingress evidence](../../experiments/emqx/ingress-evidence.md). |
+
+The integrated controller run qualifies the fixed-placement lab app. Its Bashio startup API and the native ingress gateway are separate lab components. Wiring dashboard ingress into the controller, qualifying EMQX WebSockets, and testing amd64 execution, physical LAN clients, TLS, production storage, partition fencing and backups remain open. The controlled handoff used shared scratch storage with independent proof that the source task stopped.
+
+[Reproduction commands](../../experiments/emqx/README.md).
