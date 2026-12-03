@@ -17,6 +17,8 @@ This Git-tracked issue register is the local issue tracker. Keep issue IDs stabl
 | HF-23 | 2 | EMQX compatibility profile | Qualify the pinned Community EMQX app manifest, options and environment translation, persistent `/data/emqx` mapping, MQTT listeners from HA and LAN, authenticated dashboard ingress and restart persistence on disposable Swarm. Keep host networking, system Erlang ports and image admission as explicit gates. |
 | HF-22 | 2 | Ingress and backups | Verify HA-authorized HTTP/WebSocket proxy, identity and session boundaries, and the app backup contract. |
 | HF-24 | 2 | EMQX dashboard ingress | Verify stock Core owner sessions, the pinned EMQX dashboard login and Overview, and access revocation against a real HassFleet-managed EMQX task on isolated Swarm. |
+| HF-25 | 2 | EMQX MQTT over WebSockets | Verify the stock listener through a fixed MQTT relay, authenticated QoS 1 traffic and retained-message recovery after a stopped handoff. |
+| HF-26 | 2 | EMQX image admission | Verify the released app bytes and publisher provenance, scan both platforms and record an explicit deploy decision. |
 | HF-31 | 3 | Storage and ownership | Verify CephFS and a pluggable backend, UID/GID, backup consistency, fenced single-writer recovery, updates and rollback with failure injection. |
 | HF-32 | 3 | Network and recovery | Verify host and overlay profiles, health checks, stopped-task reconciliation, node loss and recovery. |
 | HF-41 | 4 | Hardware and migration | Add optional endpoint registry for native serial TCP, test external OTBR and ESPHome Bluetooth proxy, and build and rehearse Supervised backup migration and reversal. |
@@ -43,4 +45,8 @@ Phase 1 has acceptance evidence for the constrained lab profile. Subsequent phas
 
 HF-23 has passed the fixed-placement EMQX controller lab, a separately monitored clean two-node MQTT handoff, and stock Core dashboard ingress through a lab relay. Production network, storage and image admission remain open. [EMQX profile and evidence](docs/phase-2/emqx.md).
 
-HF-24 passes the isolated Swarm ingress profile for stock Core. The run exercised SCRAM login, protected Overview reads, Chromium rendering and deletion of a delegated administrator, with the dashboard reachable only through the trusted relay. [Controller ingress evidence](experiments/phase-one/evidence-controller-ingress.md).
+HF-24 passes the isolated Swarm ingress profile for stock Core. Chromium used the native app-page Open Web UI control and the EMQX sidebar shortcut, both with fresh Core sessions and the dashboard rendered in the Home Assistant iframe. The run also verified removal of the shortcut after a reload, SCRAM login, protected Overview reads and active-user revocation. [Controller ingress evidence](experiments/phase-one/evidence-controller-ingress.md).
+
+HF-25 passes for MQTT over WebSockets through the isolated broker relay. Authentication, retained QoS 1 traffic, TCP interoperability and clean task handoff passed. [WebSocket evidence](experiments/emqx/websocket-evidence.md).
+
+HF-26 is closed as a production **NO-GO** for EMQX Community app 0.10.1. The exact published images contain withdrawn trust roots, and image and environment admission gates remain open for a replacement. [Production admission decision](docs/evidence/emqx-admission.md).
