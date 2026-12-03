@@ -61,7 +61,9 @@ async def dashboard_overview(client, url, session):
         verified = await get_json(response, "dashboard SCRAM proof")
     assert hmac.compare_digest(verified["server_signature"], signature)
     await check_status(client, url + "api/v5/sso/running", 200, session)
+    await check_status(client, url + "api/v5/features", 401, session)
     for path in (
+        "features",
         "monitor_current",
         "monitor?latest=300",
         "metrics?aggregate=true",

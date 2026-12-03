@@ -14,4 +14,14 @@ On 2026-12-02 the arm64 run passed against HassFleet `b0050e0` with stock Home A
 - The test hit the dashboard's status endpoint from the controller over the private relay, confirmed the Core container could not reach that relay directly, and confirmed a traffic peer on an unrelated nested overlay could not reach the dashboard task on port 18083.
 - Cleanup inspection found no remaining containers, networks or volumes with the run label. Docker Desktop remained in inactive Swarm mode.
 
-The HTTP and WebSocket client used stock Core's native APIs. Browser execution and production network integration remain outside this result. The separate EMQX MQTT evidence covers authenticated broker traffic and an exclusive, stopped storage handoff between lab Swarm nodes. The integrated dashboard run had one Swarm node and used disposable local task data.
+The HTTP and WebSocket client used stock Core's native APIs. The separate EMQX MQTT evidence covers authenticated broker traffic and an exclusive, stopped storage handoff between lab Swarm nodes. The integrated dashboard run had one Swarm node and used disposable local task data.
+
+## Chromium dashboard
+
+```sh
+HASSFLEET_LAB_BROWSER=1 bash experiments/phase-one/run.sh desktop-linux --emqx-ingress
+```
+
+The optional Chromium run passed against `2cf6903`. It used the genuine owner ingress session from Core, signed in through the stock dashboard, rendered the Overview stats grid and observed a successful metrics request through Core. An authenticated feature-discovery request is required before Overview loads. The harness verifies that request with and without the dashboard bearer.
+
+The browser reached only an ephemeral loopback listener relaying to the lab Core instance. Core, HassFleet and EMQX had no published ports. The browser check opens the Core-issued ingress URL directly. It leaves the Home Assistant app-page launch flow and production network integration outside the observed results. [Pinned dashboard Overview view](https://github.com/emqx/emqx-dashboard5/blob/556f1210c1dd4042ded2bd188c1b644f1af4260a/src/views/Dashboard/Overview.vue#L1-L5)
