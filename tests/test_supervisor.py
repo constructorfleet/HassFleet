@@ -316,3 +316,66 @@ class SupervisorTests(IsolatedAsyncioTestCase):
         response_text = await response.text()
         self.assertLess(len(response_text), 1024)
         self.assertNotIn("test-fixture", response_text)
+
+
+class IngressIntegrationTest(IsolatedAsyncioTestCase):
+    async def test_only_the_ingress_data_route_uses_cookie_authentication(self):
+        from aiohttp import web
+
+        from hassfleet.emqx import EMQX_SLUG
+
+        class IngressFixture:
+            invalidations = 0
+
+            def invalidate(self):
+                self.invalidations += 1
+
+            def register(self, app):
+                async def data(_request):
+                    return web.Response(text="dashboard")
+
+                async def session(_request):
+                    return web.Response(text="core session")
+
+                app.router.add_get(
+                    "/ingress/test/dashboard", data, name="ingress-proxy"
+                )
+                app.router.add_post("/ingress/session", session)
+
+            def is_proxy_request(self, request):
+                return request.match_info.route.name == "ingress-proxy"
+
+            def public_info(self, slug):
+                if slug == EMQX_SLUG:
+                    return {"ingress": True, "ingress_url": "/api/hassio_ingress/test/"}
+                return {}
+
+        controller = Controller()
+        controller.apps.append(release(EMQX_SLUG))
+        controller.records[EMQX_SLUG] = dict(
+            controller.records[APP], slug=EMQX_SLUG, emqx_lab=True
+        )
+        ingress = IngressFixture()
+        app = create_app(controller, TOKEN, ingress=ingress)
+        client = await self.enterAsyncContext(TestClient(TestServer(app)))
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        async with client.get(f"/addons/{EMQX_SLUG}/info", headers=headers) as reply:
+            self.assertEqual(
+                (await reply.json())["data"]["ingress_url"], "/api/hassio_ingress/test/"
+            )
+        async with client.get("/ingress/test/dashboard") as reply:
+            self.assertEqual(await reply.text(), "dashboard")
+        async with client.get("/ingress/test/dashboard", headers=headers) as reply:
+            self.assertEqual(reply.status, 403)
+        async with client.post(f"/addons/{EMQX_SLUG}/stop", headers=headers) as reply:
+            self.assertEqual(reply.status, 200)
+        self.assertEqual(ingress.invalidations, 1)
+        async with client.post(f"/addons/{APP}/stop", headers=headers) as reply:
+            self.assertEqual(reply.status, 200)
+        self.assertEqual(ingress.invalidations, 1)
+        async with client.post("/ingress/session") as reply:
+            self.assertEqual(reply.status, 401)
+        async with client.post("/ingress/session", headers=headers) as reply:
+            self.assertEqual(reply.status, 200)
+        async with client.get("/ingress/other/path") as reply:
+            self.assertEqual(reply.status, 401)

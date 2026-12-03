@@ -70,6 +70,32 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "boolean"):
             self.load()
 
+    def test_ingress_requires_emqx_and_literal_private_endpoints(self):
+        self.assertIsNone(self.load().emqx_ingress)
+        ingress = {
+            "backend_url": "http://172.16.1.2:19083",
+            "core_socket": "/run/core/supervisor.sock",
+            "core_peer": "172.16.2.2",
+        }
+        self.settings["emqx_ingress"] = ingress
+        with self.assertRaisesRegex(ValueError, "EMQX lab"):
+            self.load()
+        self.settings.update(emqx_lab=True, emqx_token_file="emqx-token")
+        self.assertEqual(self.load().emqx_ingress.backend_url, ingress["backend_url"])
+        for backend in (
+            "http://example.invalid:18083",
+            "http://8.8.8.8:18083",
+            "http://127.0.0.1:18083/other",
+            "http://user@127.0.0.1:18083",
+            "http://127.0.0.1",
+        ):
+            with self.subTest(backend=backend), self.assertRaises(ValueError):
+                self.settings["emqx_ingress"] = dict(ingress, backend_url=backend)
+                self.load()
+        self.settings["emqx_ingress"] = dict(ingress, core_peer="0.0.0.0")
+        with self.assertRaises(ValueError):
+            self.load()
+
     def test_duplicate_config_keys_rejected(self):
         self.config.write_text('{"state":"a","state":"b"}')
         with self.assertRaisesRegex(ValueError, "Duplicate"):

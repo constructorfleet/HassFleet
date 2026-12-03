@@ -6,6 +6,7 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def _object(value, required, optional=()):
@@ -35,6 +36,43 @@ def _text(value):
     return value
 
 
+def _ingress_address(value):
+    address = ipaddress.IPv4Address(_text(value))
+    if not (
+        address.is_loopback
+        or any(
+            address in ipaddress.IPv4Network(network)
+            for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        )
+    ):
+        raise ValueError("Ingress endpoints require a private or loopback IPv4 address")
+    return str(address)
+
+
+@dataclass(frozen=True)
+class IngressConfig:
+    backend_url: str
+    core_socket: str
+    core_peer: str
+
+    @classmethod
+    def load(cls, value):
+        fields = _object(value, ("backend_url", "core_socket", "core_peer"))
+        backend_url = _text(fields["backend_url"])
+        url = urlsplit(backend_url)
+        host = _ingress_address(url.hostname)
+        if (
+            url.port is None
+            or url.port == 0
+            or backend_url != f"http://{host}:{url.port}"
+        ):
+            raise ValueError("Ingress backend must be an exact private HTTP origin")
+        socket_file = _text(fields["core_socket"])
+        if not Path(socket_file).is_absolute() or "\x00" in socket_file:
+            raise ValueError("Ingress Core socket must be an absolute Unix socket path")
+        return cls(backend_url, socket_file, _ingress_address(fields["core_peer"]))
+
+
 @dataclass(frozen=True)
 class Config:
     state: Path
@@ -48,6 +86,7 @@ class Config:
     core_version: str
     emqx_lab: bool = False
     emqx_token_file: Path | None = None
+    emqx_ingress: IngressConfig | None = None
 
     def token(self):
         return _read_token(self.core_token_file)
@@ -98,7 +137,7 @@ def load_config(path: Path) -> Config:
             "admissions",
             "swarm",
         ),
-        ("core_version", "emqx_lab", "emqx_token_file"),
+        ("core_version", "emqx_lab", "emqx_token_file", "emqx_ingress"),
     )
     listen = _object(data["listen"], ("host", "port"))
     ip = ipaddress.IPv4Address(_text(listen["host"]))
@@ -119,6 +158,11 @@ def load_config(path: Path) -> Config:
     token_path = data.get("emqx_token_file")
     if emqx_lab and token_path is None:
         raise ValueError("The EMQX lab requires a distinct emqx_token_file")
+    ingress = None
+    if "emqx_ingress" in data:
+        if not emqx_lab:
+            raise ValueError("Ingress requires the EMQX lab profile")
+        ingress = IngressConfig.load(data["emqx_ingress"])
     repositories = []
     for raw in data["repositories"]:
         repo = _object(raw, ("id", "url", "revision", "root"), ("name",))
@@ -142,4 +186,5 @@ def load_config(path: Path) -> Config:
         core_version=_text(data.get("core_version", "2026.11.3")),
         emqx_lab=emqx_lab,
         emqx_token_file=parent / _text(token_path) if token_path is not None else None,
+        emqx_ingress=ingress,
     )

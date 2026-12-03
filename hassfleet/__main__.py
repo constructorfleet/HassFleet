@@ -11,6 +11,7 @@ from .catalog import Catalog, Repository, fetch_repository
 from .config import load_config
 from .controller import Controller
 from .emqx import EMQX_SLUG
+from .ingress import Ingress
 from .supervisor import create_app
 from .swarm import SwarmRuntime
 
@@ -55,11 +56,29 @@ def main():
             admissions=config.admissions,
             emqx_lab=config.emqx_lab,
         ) as controller:
+
+            async def emqx_started():
+                try:
+                    record = await asyncio.to_thread(controller.info, EMQX_SLUG)
+                except (KeyError, RuntimeError):
+                    return False
+                return record["emqx_lab"] and record["state"] == "started"
+
+            ingress = None
+            if settings := config.emqx_ingress:
+                ingress = Ingress(
+                    slug=EMQX_SLUG,
+                    backend_url=settings.backend_url,
+                    core_socket=settings.core_socket,
+                    core_peer=settings.core_peer,
+                    app_status=emqx_started,
+                )
             app = create_app(
                 controller,
                 config.token(),
                 arch=config.arch,
                 core_version=config.core_version,
+                ingress=ingress,
             )
 
             async def reconcile_context(_app):

@@ -258,9 +258,10 @@ def _public_url(url):
 
 
 class _Supervisor:
-    def __init__(self, controller, arch):
+    def __init__(self, controller, arch, ingress):
         self.controller = controller
         self.arch = arch
+        self.ingress = ingress
 
     async def invoke(self, operation, *args, **kwargs):
         # Callers provide operation names from the adapter's own route table.
@@ -407,6 +408,11 @@ class _Supervisor:
                 }
             )
         release = (await self.releases()).get(slug)
+        ingress = (
+            self.ingress.public_info(slug)
+            if self.ingress and record.get("emqx_lab")
+            else {}
+        )
         return _ok(
             {
                 **_APP_DETAILS,
@@ -415,8 +421,13 @@ class _Supervisor:
                 "hostname": record.get("hostname") or "",
                 "options": record["options"],
                 "schema": _EMQX_UI_SCHEMA if record.get("emqx_lab") else [],
+                **ingress,
             }
         )
+
+    def invalidate_ingress(self, slug):
+        if self.ingress is not None and self.ingress.public_info(slug):
+            self.ingress.invalidate()
 
     async def action(self, request, *, operation):
         slug = request.match_info["slug"]
@@ -432,6 +443,8 @@ class _Supervisor:
             )
         if operation in {"install", "update"}:
             await self.require_available(slug)
+        if operation != "install":
+            self.invalidate_ingress(slug)
         await self.invoke(operation, slug)
         return _ok()
 
@@ -441,9 +454,9 @@ class _Supervisor:
             body["options"] is not None and not isinstance(body["options"], dict)
         ):
             raise web.HTTPBadRequest(text="Expected the app options object")
-        await self.invoke(
-            "configure", request.match_info["slug"], body["options"] or {}
-        )
+        slug = request.match_info["slug"]
+        self.invalidate_ingress(slug)
+        await self.invoke("configure", slug, body["options"] or {})
         return _ok()
 
     async def validate_options(self, request):
@@ -478,7 +491,10 @@ class _Supervisor:
         )
 
     async def capabilities(self, _request):
-        return _ok(await self.invoke("capabilities"))
+        capabilities = await self.invoke("capabilities")
+        if self.ingress is not None:
+            capabilities = {**capabilities, "app_ingress": True}
+        return _ok(capabilities)
 
     async def updates(self, _request):
         releases = await self.releases()
@@ -498,25 +514,35 @@ class _Supervisor:
 
 
 def create_app(
-    controller, token: str, *, core_version: str = "2026.11.3", arch: str = "amd64"
+    controller,
+    token: str,
+    *,
+    core_version: str = "2026.11.3",
+    arch: str = "amd64",
+    ingress=None,
 ) -> web.Application:
     """Create the authenticated Core-facing endpoint."""
     if not token or any(character.isspace() for character in token):
         raise ValueError("A nonempty bearer token is required")
     expected = f"Bearer {token}".encode()
     bootstrap = _bootstrap(core_version, arch)
-    supervisor = _Supervisor(controller, arch)
+    supervisor = _Supervisor(controller, arch, ingress)
 
     @web.middleware
     async def authenticate(request, handler):
-        authorization = request.headers.getall("Authorization", [])
+        authorization = [
+            value.encode("utf-8", errors="surrogateescape")
+            for value in request.headers.getall("Authorization", [])
+        ]
+        if ingress is not None and ingress.is_proxy_request(request):
+            if any(compare_digest(value, expected) for value in authorization):
+                return _error(403, "Core bearer is scoped to the control API")
+            return await handler(request)
         if not authorization:
             response = _error(
                 401, "Core bearer required", headers={"WWW-Authenticate": "Bearer"}
             )
-        elif len(authorization) != 1 or not compare_digest(
-            authorization[0].encode("utf-8", errors="surrogateescape"), expected
-        ):
+        elif len(authorization) != 1 or not compare_digest(authorization[0], expected):
             response = _error(403, "Invalid Core bearer")
         else:
             try:
@@ -543,7 +569,10 @@ def create_app(
 
     app = web.Application(middlewares=[authenticate], client_max_size=MAX_REQUEST_BYTES)
     for path in bootstrap:
-        app.router.add_get(path, read_bootstrap)
+        if path != "/ingress/panels" or ingress is None:
+            app.router.add_get(path, read_bootstrap)
+    if ingress is not None:
+        ingress.register(app)
     app.router.add_post("/supervisor/update", supervisor_update)
     app.router.add_post("/supervisor/options", supervisor_options)
     app.router.add_get("/store", supervisor.store)
