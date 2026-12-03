@@ -14,12 +14,24 @@ NODE = "node-1"
 SERVICE = "service-1"
 NETWORK = "network-1"
 SLUG = "core_example"
+EMQX_SLUG = "a0d7b954_emqx"
+LAB_TOKEN = "e" * 64
+EMQX_INDEX = (
+    "ghcr.io/hassio-addons/emqx@sha256:"
+    "de30745971da9908460ca5430bfc3fe0428a3006fd9e764a8b7b2931fd47a48d"
+)
+EMQX_PLATFORM = (
+    "ghcr.io/hassio-addons/emqx@sha256:"
+    "4e991dc64e70ae8480e0a569caaa1b94a856548a58423a065080d5186827a075"
+)
 
 
 class EngineDouble:
     def __init__(self):
         self.cluster = CLUSTER
         self.manager = True
+        self.local_node = NODE
+        self.volumes = {}
         self.owner_state = "ready"
         self.network_internal = True
         self.service = None
@@ -37,6 +49,7 @@ class EngineDouble:
                     "Swarm": {
                         "LocalNodeState": "active",
                         "ControlAvailable": self.manager,
+                        "NodeID": self.local_node,
                         "Cluster": {"ID": self.cluster},
                     }
                 }
@@ -58,6 +71,9 @@ class EngineDouble:
                     "Internal": self.network_internal,
                 }
             )
+        if method == "GET" and path.startswith("/volumes/"):
+            volume = self.volumes.get(path.removeprefix("/volumes/"))
+            return self.reply(volume, 200 if volume is not None else 404)
         if (
             method == "GET"
             and path.startswith("/services/")
@@ -296,6 +312,226 @@ class SwarmRuntimeTest(unittest.TestCase):
     @staticmethod
     def frame(stream, payload):
         return struct.pack(">B3xI", stream, len(payload)) + payload
+
+
+class EmqxSwarmRuntimeTest(unittest.TestCase):
+    def setUp(self):
+        self.engine = EngineDouble()
+        self.runtime = SwarmRuntime(
+            cluster_id=CLUSTER,
+            node_id=NODE,
+            namespace="emqx-lab",
+            network_id=NETWORK,
+            emqx_slug=EMQX_SLUG,
+            emqx_token=LAB_TOKEN,
+            request=self.engine,
+        )
+
+    def provision(self):
+        for suffix in ("data", "config"):
+            name = f"hf-emqx-lab-emqx-{suffix}"
+            self.engine.volumes[name] = {
+                "Name": name,
+                "Driver": "local",
+                "Scope": "local",
+                "Options": None,
+                "Labels": {
+                    "org.hassfleet.runtime": "swarm-v1",
+                    "org.hassfleet.cluster": CLUSTER,
+                    "org.hassfleet.node": NODE,
+                    "org.hassfleet.namespace": "emqx-lab",
+                    "org.hassfleet.app": EMQX_SLUG,
+                    "org.hassfleet.volume": f"/{suffix}",
+                },
+            }
+
+    def apply(self, *, image=EMQX_INDEX, running=False, generation=1, environment=()):
+        self.runtime.apply(
+            EMQX_SLUG,
+            image=image,
+            running=running,
+            generation=generation,
+            environment=environment,
+        )
+
+    def test_applies_only_operator_provisioned_local_profile_volumes(self):
+        self.provision()
+        self.apply()
+        spec = self.engine.service["Spec"]
+        self.assertEqual(spec["Mode"], {"Replicated": {"Replicas": 0}})
+        self.assertEqual(spec["UpdateConfig"]["Order"], "stop-first")
+        task = spec["TaskTemplate"]
+        self.assertEqual(task["Networks"], [{"Target": NETWORK}])
+        self.assertEqual(task["Placement"]["Constraints"], [f"node.id=={NODE}"])
+        self.assertFalse(spec["EndpointSpec"].get("Ports"))
+        self.assertEqual(task["ContainerSpec"]["CapabilityDrop"], ["ALL"])
+        self.assertEqual(
+            task["ContainerSpec"]["CapabilityAdd"], ["CHOWN", "SETUID", "SETGID"]
+        )
+        self.assertEqual(
+            task["ContainerSpec"]["Mounts"],
+            [
+                {
+                    "Type": "volume",
+                    "Source": f"hf-emqx-lab-emqx-{suffix}",
+                    "Target": f"/{suffix}",
+                    "VolumeOptions": {"NoCopy": True},
+                }
+                for suffix in ("data", "config")
+            ]
+            + [
+                {
+                    "Type": "tmpfs",
+                    "Target": "/var/lib/nginx",
+                    "TmpfsOptions": {"SizeBytes": 16 * 1024 * 1024, "Mode": 0o755},
+                }
+            ],
+        )
+        self.assertEqual(self.runtime.observe(EMQX_SLUG)["state"], "stopped")
+        self.runtime.remove(EMQX_SLUG)
+        self.assertEqual(len(self.engine.volumes), 2)
+
+    def test_refuses_missing_foreign_or_host_backed_volume_without_mutation(self):
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply()
+        self.provision()
+        data = self.engine.volumes["hf-emqx-lab-emqx-data"]
+        data["Options"] = {"type": "none", "o": "bind", "device": "/host"}
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply()
+        data["Options"] = {}
+        data["Labels"]["org.hassfleet.node"] = "foreign-node"
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply()
+        self.assertEqual(self.engine.writes(), [])
+
+    def test_refuses_a_remote_manager_for_node_local_volumes(self):
+        self.provision()
+        self.engine.local_node = "different-manager"
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply()
+        self.assertEqual(self.engine.writes(), [])
+
+    def test_admits_exact_index_and_platform_pins_only(self):
+        self.provision()
+        for image in (IMAGE, "ghcr.io/hassio-addons/emqx:0.10.1"):
+            with self.assertRaises(ValueError):
+                self.apply(image=image)
+        self.assertEqual(self.engine.calls, [])
+        self.apply(image=EMQX_PLATFORM)
+        self.assertEqual(self.runtime.observe(EMQX_SLUG)["image"], EMQX_PLATFORM)
+
+    def test_options_apply_in_the_next_generation_and_credentials_are_runtime_supplied(
+        self,
+    ):
+        self.provision()
+        self.apply(environment=("EMQX_LOG__CONSOLE__LEVEL=warning",))
+        container = self.engine.service["Spec"]["TaskTemplate"]["ContainerSpec"]
+        self.assertEqual(
+            container["Env"],
+            [
+                "SUPERVISOR_API=http://supervisor:8080",
+                f"SUPERVISOR_TOKEN={LAB_TOKEN}",
+                "EMQX_LOG__CONSOLE__LEVEL=warning",
+            ],
+        )
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply(environment=("EMQX_LOG__CONSOLE__LEVEL=info",))
+        self.apply(generation=2, environment=("EMQX_LOG__CONSOLE__LEVEL=info",))
+        self.apply(generation=2, environment=("EMQX_LOG__CONSOLE__LEVEL=info",))
+        self.assertEqual(len(self.engine.writes()), 2)
+        self.assertEqual(
+            self.engine.service["Spec"]["TaskTemplate"]["ContainerSpec"]["Env"][-1],
+            "EMQX_LOG__CONSOLE__LEVEL=info",
+        )
+
+    def test_rejects_user_supplied_credentials_and_non_profile_environment(self):
+        self.provision()
+        for env in (
+            (f"SUPERVISOR_TOKEN={LAB_TOKEN}",),
+            ("SUPERVISOR_API=http://another-host:8080",),
+            ("EMQX_DASHBOARD__DEFAULT_PASSWORD=not-admitted",),
+            ("EMQX_LOG__CONSOLE__LEVEL=warning", "EMQX_LOG__CONSOLE__LEVEL=info"),
+            ["EMQX_LOG__CONSOLE__LEVEL=warning"],
+        ):
+            with self.assertRaises(ValueError):
+                self.apply(environment=env)
+        self.assertEqual(self.engine.calls, [])
+
+    def test_credential_drift_blocks_operations_and_logs_redact_lab_token(self):
+        self.provision()
+        self.apply()
+        self.engine.frames = SwarmRuntimeTest.frame(
+            1, f"lab token {LAB_TOKEN} end\n".encode()
+        )
+        self.assertEqual(self.runtime.logs(EMQX_SLUG, 1), "lab token [redacted] end\n")
+        self.engine.service["Spec"]["TaskTemplate"]["ContainerSpec"]["Env"][1] = (
+            "SUPERVISOR_TOKEN=" + "a" * 64
+        )
+        with self.assertRaises(SwarmRuntimeError):
+            self.runtime.logs(EMQX_SLUG, 1)
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply()
+        self.assertEqual(len(self.engine.writes()), 1)
+
+    def test_rejects_published_port_drift_even_with_the_original_service_spec(self):
+        self.provision()
+        self.apply()
+        self.engine.service["Endpoint"] = {
+            "Ports": [{"TargetPort": 18083, "PublishedPort": 18083}]
+        }
+        with self.assertRaises(SwarmRuntimeError):
+            self.runtime.observe(EMQX_SLUG)
+        self.assertEqual(len(self.engine.writes()), 1)
+
+    def test_token_and_profile_must_be_explicit_and_coupled(self):
+        common = {
+            "cluster_id": CLUSTER,
+            "node_id": NODE,
+            "namespace": "emqx-lab",
+            "network_id": NETWORK,
+            "request": self.engine,
+        }
+        for kwargs in (
+            {"emqx_slug": EMQX_SLUG},
+            {"emqx_token": LAB_TOKEN},
+            {"emqx_slug": EMQX_SLUG, "emqx_token": "too-short"},
+            {"emqx_slug": SLUG, "emqx_token": LAB_TOKEN},
+        ):
+            with self.assertRaises(ValueError):
+                SwarmRuntime(**common, **kwargs)
+        runtime = SwarmRuntime(**common)
+        with self.assertRaises(ValueError):
+            runtime.apply(EMQX_SLUG, image=EMQX_INDEX, running=False, generation=1)
+        self.assertEqual(self.engine.calls, [])
+
+    def test_rejects_mount_drift_without_adopting_the_task(self):
+        self.provision()
+        self.apply()
+        container = self.engine.service["Spec"]["TaskTemplate"]["ContainerSpec"]
+        container["Mounts"][0]["Source"] = "wrong-volume"
+        with self.assertRaises(SwarmRuntimeError):
+            self.runtime.observe(EMQX_SLUG)
+        with self.assertRaises(SwarmRuntimeError):
+            self.apply(running=True)
+        self.assertEqual(len(self.engine.writes()), 1)
+
+    def test_rejects_broader_caps_and_host_mount_in_place_of_nginx_tmpfs(self):
+        self.provision()
+        self.apply()
+        container = self.engine.service["Spec"]["TaskTemplate"]["ContainerSpec"]
+        container["CapabilityAdd"].append("DAC_OVERRIDE")
+        with self.assertRaises(SwarmRuntimeError):
+            self.runtime.observe(EMQX_SLUG)
+        container["CapabilityAdd"].pop()
+        container["Mounts"][2] = {
+            "Type": "bind",
+            "Target": "/var/lib/nginx",
+            "Source": "/var/lib/nginx",
+        }
+        with self.assertRaises(SwarmRuntimeError):
+            self.runtime.observe(EMQX_SLUG)
+        self.assertEqual(len(self.engine.writes()), 1)
 
 
 if __name__ == "__main__":

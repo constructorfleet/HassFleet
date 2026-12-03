@@ -15,6 +15,8 @@ from threading import Lock
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
+from .emqx import EMQX_IMAGE, EMQX_SLUG, option_environment
+
 API_VERSION = "v1.52"
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_LOG_BYTES = 256 * 1024
@@ -34,6 +36,22 @@ LIVE = UNASSIGNED | {
     "starting",
     "running",
 }
+
+
+EMQX_IMAGES = frozenset(
+    {
+        EMQX_IMAGE,
+        (
+            "ghcr.io/hassio-addons/emqx@sha256:"
+            "605401c62ea02e7b26c1e65407d952266fdab18c145e2cb7f8fcadc36d088809"
+        ),
+        (
+            "ghcr.io/hassio-addons/emqx@sha256:"
+            "4e991dc64e70ae8480e0a569caaa1b94a856548a58423a065080d5186827a075"
+        ),
+    }
+)
+EMQX_CAPABILITIES = ("CHOWN", "SETUID", "SETGID")
 
 
 class SwarmRuntimeError(RuntimeError):
@@ -88,6 +106,7 @@ class _Service:
     image: str
     replicas: int
     generation: int
+    environment: tuple[str, ...]
 
 
 class SwarmRuntime:
@@ -107,6 +126,8 @@ class SwarmRuntime:
         namespace: str,
         socket_path: str | PathLike[str] | None = None,
         network_id: str | None = None,
+        emqx_slug: str | None = None,
+        emqx_token: str | None = None,
         request: EngineRequest | None = None,
     ):
         for identifier in (
@@ -118,6 +139,18 @@ class SwarmRuntime:
                 raise ValueError("Invalid Swarm identifier")
         if not isinstance(namespace, str) or not NAMESPACE.fullmatch(namespace):
             raise ValueError("Invalid Swarm namespace")
+        if emqx_slug is not None and (emqx_slug != EMQX_SLUG or network_id is None):
+            raise ValueError(
+                "The EMQX lab profile requires the canonical app and a private overlay"
+            )
+        if (emqx_slug is None) != (emqx_token is None) or (
+            emqx_token is not None
+            and (
+                not isinstance(emqx_token, str)
+                or re.fullmatch(r"[0-9a-fA-F]{64}", emqx_token) is None
+            )
+        ):
+            raise ValueError("The EMQX lab profile requires its own 64-hex token")
         if (request is None) == (socket_path is None):
             raise ValueError(
                 "Provide exactly one explicit Engine socket or request transport"
@@ -131,12 +164,14 @@ class SwarmRuntime:
         self.node_id = node_id
         self.namespace = namespace
         self.network_id = network_id
+        self.emqx_slug = emqx_slug
+        self._emqx_token = emqx_token
         self._lock = Lock()
 
     def observe(self, slug: str) -> dict[str, str] | None:
         """Read task state. Only a verified service lookup returning 404 is absence."""
         name = self._name(slug)
-        self._check_manager()
+        self._check_manager(slug)
         service = self._service(slug, name)
         if service is None:
             return None
@@ -147,10 +182,19 @@ class SwarmRuntime:
                 state = self._state(service, tasks)
         return {"state": state, "image": service.image}
 
-    def apply(self, slug: str, *, image: str, running: bool, generation: int) -> None:
+    def apply(
+        self,
+        slug: str,
+        *,
+        image: str,
+        running: bool,
+        generation: int,
+        environment: tuple[str, ...] = (),
+    ) -> None:
         name = self._name(slug)
-        if not _is_digest(image):
-            raise ValueError("App image must be an exact sha256 reference")
+        if not self._profile_image(slug, image):
+            raise ValueError("App image must match the exact runtime profile")
+        self._check_environment(slug, environment)
         if (
             type(running) is not bool
             or type(generation) is not int
@@ -158,13 +202,13 @@ class SwarmRuntime:
         ):
             raise ValueError("Invalid Swarm lifecycle intent")
         with self._lock:
-            self._apply(slug, name, image, int(running), generation)
+            self._apply(slug, name, image, int(running), generation, environment)
 
-    def _apply(self, slug, name, image, replicas, generation) -> None:
-        desired = self._spec(slug, name, image, replicas, generation)
+    def _apply(self, slug, name, image, replicas, generation, environment) -> None:
+        desired = self._spec(slug, name, image, replicas, generation, environment)
         existing_id = None
         for _ in range(UPDATE_ATTEMPTS):
-            self._check_manager()
+            self._check_manager(slug)
             service = self._service(slug, name)
             if existing_id and (service is None or service.id != existing_id):
                 raise SwarmRuntimeError(
@@ -174,6 +218,8 @@ class SwarmRuntime:
                 raise SwarmRuntimeError("Pinned Swarm node is unavailable")
             self._check_network()
             if service is None:
+                if slug == self.emqx_slug:
+                    self._check_emqx_volumes()
                 status, _ = self._request("POST", "/services/create", body=desired)
                 if status == 201:
                     return
@@ -186,10 +232,20 @@ class SwarmRuntime:
                 raise SwarmRuntimeError("App task ownership is uncertain")
             if generation < service.generation:
                 raise SwarmRuntimeError("Refusing a stale Swarm generation")
-            if (service.image, service.replicas, service.generation) == (
+            if generation == service.generation and service.environment != environment:
+                raise SwarmRuntimeError(
+                    "App environment changed without a new generation"
+                )
+            if (
+                service.image,
+                service.replicas,
+                service.generation,
+                service.environment,
+            ) == (
                 image,
                 replicas,
                 generation,
+                environment,
             ):
                 return
             status, raw = self._request(
@@ -210,7 +266,7 @@ class SwarmRuntime:
         """Remove a stopped service once every observed task is terminal."""
         name = self._name(slug)
         with self._lock:
-            self._check_manager()
+            self._check_manager(slug)
             service = self._service(slug, name)
             if service is None:
                 return
@@ -230,7 +286,7 @@ class SwarmRuntime:
         name = self._name(slug)
         if type(lines) is not int or not 1 <= lines <= MAX_LOG_LINES:
             raise ValueError(f"Log lines must be between 1 and {MAX_LOG_LINES}")
-        self._check_manager()
+        self._check_manager(slug)
         service = self._service(slug, name)
         if service is None:
             raise SwarmRuntimeError("App service does not exist")
@@ -249,11 +305,16 @@ class SwarmRuntime:
         )
         if status != 200:
             raise _engine_error("read service logs", status)
-        return _decode_logs(raw, lines)
+        text = _decode_logs(raw, lines)
+        if slug == self.emqx_slug and self._emqx_token is not None:
+            return text.replace(self._emqx_token, "[redacted]")
+        return text
 
     def _name(self, slug: str) -> str:
         if not isinstance(slug, str) or len(slug) > 128 or not SLUG.fullmatch(slug):
             raise ValueError("Invalid app slug")
+        if slug == EMQX_SLUG and self.emqx_slug is None:
+            raise ValueError("EMQX requires explicit lab profile admission")
         readable = slug.replace("_", "-")[:8].rstrip("-")
         slug_hash = sha256(slug.encode()).hexdigest()[:18]
         return f"hf-{self.namespace}-{readable}-{slug_hash}"
@@ -267,7 +328,83 @@ class SwarmRuntime:
             "org.hassfleet.app": slug,
         }
 
-    def _spec(self, slug, name, image, replicas, generation):
+    def _profile_image(self, slug, image):
+        if not _is_digest(image):
+            return False
+        if slug == self.emqx_slug:
+            return image in EMQX_IMAGES
+        return image not in EMQX_IMAGES
+
+    def _check_environment(self, slug, environment):
+        if type(environment) is not tuple:
+            raise ValueError("App environment must be a tuple of admitted assignments")
+        if not environment:
+            return
+        if slug != self.emqx_slug or len(environment) != 1:
+            raise ValueError("App environment is outside the admitted runtime profile")
+        (entry,) = environment
+        if not isinstance(entry, str) or len(entry) > 40:
+            raise ValueError("App environment entry is invalid")
+        name, _, value = entry.partition("=")
+        if (
+            option_environment({"env_vars": [{"name": name, "value": value}]})
+            != environment
+        ):
+            raise ValueError("App environment entry is invalid")
+
+    def _emqx_credentials(self):
+        return [
+            "SUPERVISOR_API=http://supervisor:8080",
+            f"SUPERVISOR_TOKEN={self._emqx_token}",
+        ]
+
+    def _emqx_volumes(self):
+        return [
+            {
+                "Type": "volume",
+                "Source": f"hf-{self.namespace}-emqx-{suffix}",
+                "Target": f"/{suffix}",
+                "VolumeOptions": {"NoCopy": True},
+            }
+            for suffix in ("data", "config")
+        ]
+
+    def _emqx_mounts(self):
+        return [
+            *self._emqx_volumes(),
+            {
+                "Type": "tmpfs",
+                "Target": "/var/lib/nginx",
+                # Moby mounts an unmodified Linux tmpfs with noexec, nosuid and nodev.
+                "TmpfsOptions": {"SizeBytes": 16 * 1024 * 1024, "Mode": 0o755},
+            },
+        ]
+
+    def _check_emqx_volumes(self):
+        for mount in self._emqx_volumes():
+            name = mount["Source"]
+            volume = _object(self._read(f"/volumes/{name}", allow_absent=True))
+            expected_labels = {
+                **self._labels(self.emqx_slug),
+                "org.hassfleet.volume": mount["Target"],
+            }
+            actual_labels = _object(volume.get("Labels"))
+            if (
+                volume.get("Name") != name
+                or volume.get("Driver") != "local"
+                or volume.get("Scope") != "local"
+                or volume.get("Options") not in (None, {})
+                or volume.get("ClusterVolume") is not None
+                or any(
+                    actual_labels.get(key) != value
+                    for key, value in expected_labels.items()
+                )
+            ):
+                raise SwarmRuntimeError(
+                    "EMQX needs both operator-provisioned local volumes"
+                )
+
+    def _spec(self, slug, name, image, replicas, generation, environment):
         task = {
             "ContainerSpec": {
                 "Image": image,
@@ -282,6 +419,10 @@ class SwarmRuntime:
                 "Options": {"max-size": "1m", "max-file": "2"},
             },
         }
+        if slug == self.emqx_slug:
+            task["ContainerSpec"]["CapabilityAdd"] = list(EMQX_CAPABILITIES)
+            task["ContainerSpec"]["Mounts"] = self._emqx_mounts()
+            task["ContainerSpec"]["Env"] = [*self._emqx_credentials(), *environment]
         if self.network_id is not None:
             task["Networks"] = [{"Target": self.network_id}]
         return {
@@ -318,13 +459,14 @@ class SwarmRuntime:
             raise SwarmRuntimeError("Docker Engine returned an empty state")
         return state
 
-    def _check_manager(self):
+    def _check_manager(self, slug):
         info = _object(self._read("/info"))
         swarm = _object(info.get("Swarm"))
         if (
             swarm.get("LocalNodeState") != "active"
             or swarm.get("ControlAvailable") is not True
             or _object(swarm.get("Cluster")).get("ID") != self.cluster_id
+            or (slug == self.emqx_slug and swarm.get("NodeID") != self.node_id)
         ):
             raise SwarmRuntimeError(
                 "Endpoint is not a manager for the configured Swarm"
@@ -388,17 +530,38 @@ class SwarmRuntime:
             or replicas not in {0, 1}
             or type(generation) is not int
             or not 0 <= generation < 2**64
-            or not _is_digest(image)
+            or not self._profile_image(slug, image)
         ):
             raise SwarmRuntimeError("Managed service has invalid Swarm state")
-        if not self._safe_spec(spec, task, container):
+        environment = ()
+        if slug == self.emqx_slug:
+            endpoint = _object(service.get("Endpoint"))
+            if endpoint.get("Ports") or _object(endpoint.get("Spec")).get("Ports"):
+                raise SwarmRuntimeError("Managed EMQX service has a published port")
+            raw_environment = container.get("Env")
+            if (
+                not isinstance(raw_environment, list)
+                or raw_environment[:2] != self._emqx_credentials()
+            ):
+                raise SwarmRuntimeError("Managed EMQX gateway credentials changed")
+            environment = tuple(raw_environment[2:])
+            try:
+                self._check_environment(slug, environment)
+            except ValueError as exc:
+                raise SwarmRuntimeError(
+                    "Managed EMQX environment is outside the profile"
+                ) from exc
+        if not self._safe_spec(slug, spec, task, container):
             raise SwarmRuntimeError(
                 "Managed service is outside the pinned runtime profile"
             )
-        return _Service(service_id, version, image, replicas, generation)
+        if slug == self.emqx_slug:
+            self._check_emqx_volumes()
+        return _Service(service_id, version, image, replicas, generation, environment)
 
-    def _safe_spec(self, spec, task, container):
+    def _safe_spec(self, slug, spec, task, container):
         networks = [{"Target": self.network_id}] if self.network_id is not None else []
+        capabilities = list(EMQX_CAPABILITIES) if slug == self.emqx_slug else []
         privileges = _object(container.get("Privileges"))
         endpoint = _object(spec.get("EndpointSpec"))
         reservations = _object(_object(task.get("Resources")).get("Reservations"))
@@ -416,6 +579,7 @@ class SwarmRuntime:
             and _object(spec.get("UpdateConfig")).get("Order") == "stop-first"
             and _object(spec.get("RollbackConfig")).get("Order") == "stop-first"
             and container.get("CapabilityDrop") == ["ALL"]
+            and (container.get("CapabilityAdd") or []) == capabilities
             and privileges.get("NoNewPrivileges") is True
             and not any(
                 privileges.get(name)
@@ -424,14 +588,41 @@ class SwarmRuntime:
             and not any(
                 container.get(name)
                 for name in (
-                    "Mounts",
                     "Devices",
                     "Secrets",
                     "Configs",
-                    "CapabilityAdd",
                     "Privileged",
                     "TTY",
                 )
+            )
+            and self._safe_mounts(slug, container)
+        )
+
+    def _safe_mounts(self, slug, container):
+        mounts = container.get("Mounts")
+        if slug != self.emqx_slug:
+            return not mounts
+        expected = self._emqx_mounts()
+        if not isinstance(mounts, list) or len(mounts) != len(expected):
+            return False
+        for actual, required in zip(mounts, expected, strict=True):
+            if (
+                not isinstance(actual, dict)
+                or actual.get("ReadOnly", False) is not False
+                or {key: value for key, value in actual.items() if key != "ReadOnly"}
+                != required
+            ):
+                return False
+        return not any(
+            container.get(field)
+            for field in (
+                "Command",
+                "Args",
+                "User",
+                "Groups",
+                "Sysctls",
+                "DNSConfig",
+                "Hosts",
             )
         )
 
